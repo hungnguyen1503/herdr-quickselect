@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-01
+
+### Fixed
+
+- In-place chips landed on the wrong cells on live machines (collapsed onto
+  the pane's left gutter, drifting ~2 cells right by the window edge). The v1.1
+  geometry mixed three pixel spaces: `viewport_size()` reports device px, the
+  layout tree and the overlay's drawing space are design px (bridge:
+  `settings().zoom`), and `cellW = gridW / cols` absorbed the terminal's
+  fit-slack instead of using the font advance. Geometry now works in design
+  px with device conversion only at the overlay call, sizes cells from
+  `font_size` x calibrated ratios, and re-verifies half-a-cell accuracy
+  against `herdr-app shot` (docs/design.md, spike 5).
+
+### Added
+
+- Fail-loud everywhere geometry is unusable: no fallback rect remains — the
+  mod notifies and `herdr-app do quickselect.debug` dumps every pixel source
+  (viewport cache, zoom, font, layout main rect, computed grid) to
+  `shared("quickselect.debug")`.
+- An open overlay closes itself when the window resizes or the layout moves
+  the grid mid-session, instead of leaving stale chips pointing at the wrong
+  cells; the next open recomputes.
+- `quickselect.close` command; an overlay orphaned by a mod reload is closed
+  by the next open (id tracked in shared state).
+- Config `cellWidthRatio` / `cellHeightRatio` for non-default terminal fonts.
+
 ## [1.1.0] - 2026-12-01
 
 ### Changed

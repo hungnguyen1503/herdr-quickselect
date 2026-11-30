@@ -30,32 +30,48 @@ import {
   appHome,
   readTextFile,
   theme,
+  settings,
 } from "herdr";
 import { STRUCTURED, TOKENS, stripAnsi, findMatches, uniqueTargets } from "./match.js";
 import { assignLabels, Typing } from "./labels.js";
 import { parseScreen } from "./screen.js";
 import { mergeConfig, compileExtras } from "./config.js";
 import { buildResume } from "./resume.js";
-import { gridRect, cellRect, mergeState } from "./geometry.js";
+import { gridRect, cellRect, mainRect, mergeState } from "./geometry.js";
 
 const HINTS = {
   open: "type a label to copy · UPPERCASE copies and pastes · Esc cancels",
   resume: 'type a label to paste "omp --resume …" · UPPERCASE also presses Enter',
 };
 
-// Window px; `window.viewport_size()` is only valid inside render/event host
-// calls (the pattern hover-focus uses), so the sink caches it on mouse moves.
-function readViewport() {
+// Device/window px. The supported capture points are render/event host calls
+// (the hover-focus pattern), so the cache is refreshed there; the 2026-11-30
+// probe showed the same ambient `window` also answers from tasks on this app
+// build, but the code does not rely on it. Every attempt is recorded so
+// `herdr-app do quickselect.debug` can show the exact state of each source.
+let lastVpAttempt = { where: "", ok: false, value: null, error: null };
+
+function readViewport(where) {
+  const attempt = { where, ok: false, value: null, error: null };
   try {
-    if (typeof window !== "undefined" && typeof window.viewport_size === "function") {
-      const vp = window.viewport_size();
+    if (typeof window === "undefined") {
+      attempt.error = "window is undefined";
+    } else if (typeof window.viewport_size !== "function") {
+      attempt.error = "typeof window=" + typeof window + " typeof window.viewport_size=" + typeof window.viewport_size;
+    } else {
+      attempt.value = window.viewport_size();
+      const vp = attempt.value;
       if (vp && typeof vp.width === "number" && typeof vp.height === "number" && vp.width > 0 && vp.height > 0) {
+        attempt.ok = true;
+        lastVpAttempt = attempt;
         return vp;
       }
+      attempt.error = "non-positive or odd size";
     }
-  } catch {
-    // not inside a host call
+  } catch (e) {
+    attempt.error = "threw: " + String((e && e.message) || e);
   }
+  lastVpAttempt = attempt;
   return null;
 }
 
@@ -63,6 +79,10 @@ export default class QuickSelect extends View {
   init(_props, cx) {
     this.p = props() ?? {};
     if (this.p.overlay) {
+      // openOverlay's return value is unreliable across builds; the copy
+      // inside the overlay knows its own id for sure — publish it so the sink
+      // (and a later instance after a reload) can always close it.
+      setShared("quickselect.overlayId", String(this.p.overlay));
       this.typing = new Typing(this.p.labels ?? []);
       this.alphaSet = new Set(String(this.p.alphabet ?? "").toLowerCase());
       this.h = cx.focus_handle();
@@ -81,7 +101,9 @@ export default class QuickSelect extends View {
     }
   }
 
-  async close(_cx) {}
+  async close(_cx) {
+    if (this.p && this.p.overlay) setShared("quickselect.overlayId", null);
+  }
 
   // Multiple shown copies would each hear one key press; claim it once.
   claim(command) {
@@ -123,6 +145,23 @@ export default class QuickSelect extends View {
   }
 
   async handle(command, _cx) {
+    if (command === "debug") {
+      await this.debugReport();
+      return;
+    }
+    if (command === "close") {
+      for (const id of [this.overlayId, shared("quickselect.overlayId")]) {
+        if (typeof id === "string") {
+          try {
+            closeOverlay(id);
+          } catch {
+            // already gone
+          }
+        }
+      }
+      setShared("quickselect.overlayId", null);
+      return;
+    }
     if (!this.claim(command)) return;
     const mode = String(command).endsWith("resume") ? "resume" : "open";
     const term = focused();
@@ -182,13 +221,20 @@ export default class QuickSelect extends View {
       notify({ title: "Quick Select", body: "Nothing to select on this screen.", level: "warning" });
       return;
     }
-    const viewport = readViewport() ?? this.vp;
+    // Viewport is DEVICE px (render/event capture, see readViewport); the
+    // layout tree and the overlay's own drawing space are DESIGN px; the only
+    // bridge is settings().zoom. Missing/stale input -> gridRect returns null
+    // and we fail loud — never draw at a guessed rectangle.
+    const viewport = this.vp; // device px or null
+    const st = settings() ?? {};
+    const zoom = typeof st.zoom === "number" && st.zoom > 0 ? st.zoom : null;
+    const viewportD = viewport && zoom ? { width: viewport.width / zoom, height: viewport.height / zoom } : null;
     const layoutTree = await this.effectiveLayout();
-    const g = gridRect(layoutTree, viewport, gridInfo.cols, gridInfo.rows, cfg.insets);
+    const g = gridRect(layoutTree, viewportD, st, gridInfo.cols, gridInfo.rows, cfg.insets, cfg.cellRatios);
     if (!g) {
       notify({
         title: "Quick Select",
-        body: "Could not locate the pane's pixels. Move the pointer inside the window and retry.",
+        body: "Could not locate the pane's pixels. Move the pointer inside the window and retry; `herdr-app do quickselect.debug` shows why.",
         level: "warning",
       });
       return;
@@ -203,13 +249,26 @@ export default class QuickSelect extends View {
         // already gone
       }
     }
+    // A mod reload can orphan the previous instance's overlay (its id died
+    // with the instance). The id lives in shared state precisely so the next
+    // instance can close it instead of stacking ghost windows.
+    const stale = shared("quickselect.overlayId");
+    if (typeof stale === "string") {
+      try {
+        closeOverlay(stale);
+      } catch {
+        // already gone
+      }
+    }
     this.overlayId = openOverlay({
       mod: "quickselect",
       kind: "window",
       frame: "none",
-      at: { x: g.x, y: g.y },
-      width: Math.round(g.w),
-      height: Math.round(g.h),
+      // `at`/size are window px = design px x zoom; the CONTENT the overlay
+      // copy draws stays in design px (its own window applies zoom).
+      at: { x: g.x * zoom, y: g.y * zoom },
+      width: Math.round(g.w * zoom),
+      height: Math.round(g.h * zoom),
       props: {
         mode,
         terminal,
@@ -223,12 +282,71 @@ export default class QuickSelect extends View {
         cfg,
       },
     });
+    // The overlay copy publishes its authoritative id in its init; whatever
+    // openOverlay returned only refines it.
+    if (this.overlayId) setShared("quickselect.overlayId", String(this.overlayId));
+  }
+
+  // Diagnostics for inset tuning and geometry bugs: every pixel source the
+  // mod can see, written to shared("quickselect.debug"). Reads only, apart
+  // from that key. Trigger: `herdr-app do quickselect.debug`.
+  async debugReport() {
+    const term = focused();
+    const probeInTask = readViewport("task");
+    const taskAttempt = { ...lastVpAttempt };
+    if (probeInTask) this.vp = probeInTask;
+    let windowJson = null;
+    try {
+      const text = await readTextFile(appHome() + "/window.json");
+      windowJson = text ? JSON.parse(text) : null;
+    } catch (e) {
+      windowJson = { error: String((e && e.message) || e) };
+    }
+    let grid = null;
+    let gridInput = null;
+    try {
+      const res = term && term.terminal ? await hc(["get", term.terminal, "--json"]) : null;
+      const info = res && res.code === 0 ? JSON.parse(res.stdout) : null;
+      if (info) {
+        const cfg = await this.loadConfig();
+        const tree = await this.effectiveLayout();
+        const st0 = settings() ?? {};
+        const z0 = typeof st0.zoom === "number" && st0.zoom > 0 ? st0.zoom : null;
+        const vpD = this.vp && z0 ? { width: this.vp.width / z0, height: this.vp.height / z0 } : null;
+        gridInput = { vp: this.vp ?? null, viewportD: vpD, zoom: z0, font: st0.font_size ?? null, cols: info.cols, rows: info.rows, insets: cfg.insets, ratios: cfg.cellRatios };
+        grid = gridRect(tree, vpD, st0, info.cols, info.rows, cfg.insets, cfg.cellRatios);
+      }
+    } catch (e) {
+      grid = { error: String((e && e.message) || e) };
+    }
+    const s = settings() ?? {};
+    const pick = {};
+    for (const k of ["zoom", "font_size", "ui_font_size", "terminal_padding", "padding", "terminal_line_height", "terminal_cell_width", "terminal_font_size"]) {
+      if (k in s) pick[k] = s[k];
+    }
+    const snap = {
+      at: new Date().toISOString(),
+      layout: shared("layout") ?? null,
+      overlayOpen: this.overlayId ?? null,
+      vpCache: this.vp ?? null,
+      lastVpAttempt,
+      taskAttempt,
+      sinkSize: this.size ?? null,
+      windowJson,
+      settings: pick,
+      focused: term ? { pane: term.pane ?? null, terminal: term.terminal ?? null, shown: term.shown ?? null } : null,
+      gridInput,
+      grid,
+    };
+    setShared("quickselect.debug", JSON.parse(JSON.stringify(snap)));
+    notify({ title: "Quick Select", body: "Diagnostics written to shared state.", level: "info", timeout: 2500 });
   }
 
   // A completed label: close first, then act on the capture-time terminal.
   fire(target, upper, cx) {
     const p = this.p;
     closeOverlay(p.overlay);
+    setShared("quickselect.overlayId", null);
     if (p.mode === "resume") {
       const text = buildResume(p.cfg.resume.argv, target.text);
       if (upper && p.cfg.resume.pressEnterOnUpper) {
@@ -251,6 +369,7 @@ export default class QuickSelect extends View {
   key(e, cx) {
     if (e.key === "escape") {
       closeOverlay(this.p.overlay);
+      setShared("quickselect.overlayId", null);
       // Hand the keyboard back: the overlay took focus on open.
       run("pane.focus", { terminal: this.p.terminal });
       cx.stop_propagation();
@@ -313,12 +432,49 @@ export default class QuickSelect extends View {
   render() {
     const t = theme();
     if (!this.p.overlay) {
-      // The sink: zero height, but window-wide mouse moves refresh the
-      // viewport cache the geometry math needs.
-      this.vp = readViewport() ?? this.vp;
-      return div().id("quickselect-sink").h(0).w(0).on_window_mouse_move(() => {
-        this.vp = readViewport() ?? this.vp;
-      });
+      // The sink: zero height, but window-wide mouse moves and any size
+      // change refresh the viewport cache the geometry math needs.
+      const vp = readViewport("render");
+      if (vp) this.vp = vp;
+      // Mirror the overlay copy's close (fire/escape) — the id lives there.
+      if (this.overlayId && shared("quickselect.overlayId") === null) this.overlayId = null;
+      // A resize/layout change while an overlay is open moves (or invalidates)
+      // the grid the chips were placed for. Recomputing mid-overlay would make
+      // old chip elements land on new cells — silently wrong — so close it and
+      // let the next open recompute. The signature is the design-px main rect.
+      if (this.overlayId && this.vp) {
+        try {
+          const st = settings() ?? {};
+          const z = typeof st.zoom === "number" && st.zoom > 0 ? st.zoom : null;
+          const m = z && mainRect(layout(), { width: this.vp.width / z, height: this.vp.height / z });
+          const sig = m ? [m.x, m.y, m.w, m.h, this.vp.width, this.vp.height, z].join(",") : null;
+          if (sig && this.sig && sig !== this.sig) {
+            try {
+              closeOverlay(this.overlayId);
+            } catch {
+              // already gone
+            }
+            this.overlayId = null;
+            notify({ title: "Quick Select", body: "Layout changed — overlay closed. Reopen to refresh.", level: "info", timeout: 2200 });
+          }
+          if (sig) this.sig = sig;
+        } catch {
+          // layout()/settings() unusable this frame; keep the overlay
+        }
+      }
+      return div()
+        .id("quickselect-sink")
+        .w_full()
+        .h(0)
+        .on_size_change((size) => {
+          this.size = size;
+          const v = readViewport("on_size_change");
+          if (v) this.vp = v;
+        })
+        .on_window_mouse_move(() => {
+          const v = readViewport("on_window_mouse_move");
+          if (v) this.vp = v;
+        });
     }
     const p = this.p;
     const bars = [];

@@ -83,8 +83,10 @@ patterns (lines 328-425):
    `colors.{labelFg,labelBg,matchBg}`, `patterns.extra[]` (user regex
    strings, appended), `resume.argv` (default `["omp","--resume"]`),
    `resume.pressEnterOnUpper` (default true), `insets.{left,right,top,bottom}`
-   (pane-frame chrome in window px, defaults from the screenshot calibration),
-   `chipFontScale` (label size as a share of the cell height, default 0.88).
+   (DESIGN-px origin offsets / far-edge margins, defaults from the live
+   calibration), `cellWidthRatio` / `cellHeightRatio` (font advance and line
+   box as a share of `font_size`), `chipFontScale` (label size as a share of
+   the cell height, default 0.88).
 
 ## Code map
 
@@ -93,10 +95,11 @@ patterns (lines 328-425):
 - `mods/quickselect/labels.js` — label allocation (1-char tier, then distinct
   2-char pairs, then doubles) + `Typing` state machine.
 - `mods/quickselect/screen.js` — `hc read --json` parser.
-- `mods/quickselect/geometry.js` — pane cell grid in window px: `mainRect`
-  (layout-tree arithmetic), `gridRect` (calibrated insets + cell size from
-  `hc get` cols/rows), `cellRect` (cell → overlay px, clamped),
-  `mergeState` (re-apply the app's persisted click-state sizes).
+- `mods/quickselect/geometry.js` — pane cell grid in DESIGN px (device px ÷
+  zoom; spike 5 documents the three spaces): `mainRect` (layout-tree
+  arithmetic), `gridRect` (origin = main + calibrated insets, cell size from
+  the FONT metrics, staleness guard), `cellRect` (cell → overlay-local px,
+  clamped), `mergeState` (re-apply the app's persisted click-state sizes).
 - `mods/quickselect/resume.js` — POSIX-quoted resume command builder.
 - `mods/quickselect/config.js` — defaults + type-checked merge.
 - `mods/quickselect/main.js` — one `View`, two copies: layout **sink**
@@ -164,38 +167,78 @@ What exists and what does not:
   dimming, keyboard via `focus_handle`. It does not remember a position when
   opened without `key`, so every open lands on the fresh grid rect.
 
-The reconstruction (`mods/quickselect/geometry.js`), all in the same window
-px space the layout reports:
+The reconstruction (`mods/quickselect/geometry.js`). v1.1 shipped this and the
+chips STILL collapsed onto the pane's left gutter on a live machine (user
+report 2026-12-01) — that failure is why this section now records the actual
+root cause instead of the desk-calibration that produced it:
 
-1. `mainRect` — hover-focus's layout arithmetic: sidebar node px + root
-   divider + work-body padding on the left, tabs px above, status px below,
-   panel px + gap when visible. Read from `layout()`, with the app's
-   persisted click-state (`layouts/.state/<name>.json` `nodes` size/hidden
-   overrides) re-applied via `mergeState` so dragged widths are current even
-   if `layout()` returns the base file.
-2. `gridRect` — main rect inset by the pane-frame chrome (gap, border,
-   30 px pane header, terminal padding, the app's left grip zone) as four
-   calibrated constants `{left: 44.5, right: 2.5, top: 36.5, bottom: 6.4}`
-   (window px, 100% display scaling), overridable in config.
-3. Cell size from the grid extent and the terminal's own size:
-   `cellW = gridW / cols`, `cellH = gridH / rows`, `cols`/`rows` from
-   `hc get <t> --json`. This absorbs any `zoom`, `font_size`,
-   `terminal_cell_width` / `terminal_line_height` and DPI effect without
-   double-counting them.
-4. Viewport: `window.viewport_size()` inside an event callback; the sink
-   caches it on `on_window_mouse_move` (the pattern `hover-focus` uses —
-   it is only valid inside host calls).
+**Root cause: THREE coordinate spaces, silently mixed.**
 
-Calibration and proof: `herdr-app shot` of the engineer's live window
-(1840×1080) vs `hc read`/`hc get` of the same pane (146×52). The rendered
-terminal grid measured from the screenshot: origin x 482.5, row-0 top y
-151.5, cellW 9.23 ± 0.01, cellH 17.041 — all rows/cols fit those linears to
-<1 px over the full grid (52 row bands and the dash-rule spans located by
-pixel scan). The formula over the live layout at shot time (sidebar 429 px,
-tabs 107 px, work-body padding 8, panel hidden, status 28) returns exactly
-`x 482.5, y 151.5, cellW 9.2260, cellH 17.0404` — worst deviation < 0.5 px,
-≈ 0.05 cell, far inside the half-cell gate. `tests/geometry.test.mjs` pins
-that fixture; the `.tmp` scan/fit scripts are scratch, not shipped.
+1. `window.viewport_size()` returns DEVICE px (live: 1840×1080 — and the
+   `quickselect.debug` probe proved it answers from tasks too,
+   `taskAttempt: {where:"task", ok:true}`, not only from render/event
+   callbacks as first believed).
+2. The layout tree, every element style, and the content drawn INSIDE an
+   overlay window are DESIGN px ("write sizes as designed at zoom 1").
+3. `openOverlay` `at`/`width`/`height` are window-relative DEVICE px (the
+   space of TextView selection positions / event positions).
+
+The bridge is exactly `settings().zoom` (device = design × 1.1; confirmed
+twice: sink block `on_size_change` width 1367 device = (1840 − sidebar
+430×1.1 − divider) within 1 px; `status` 28 design → 30.8 device). v1.1 fed
+the DEVICE viewport (1840) straight into layout arithmetic written in DESIGN
+px and computed `cellW = gridW / cols`. Two compounding errors:
+
+* the origin was neither space-consistent (x happened to land ≈ right via
+  the fudge inset, y was 83.5 instead of 106), and
+* `gridW/cols` absorbs the terminal's fit slack: real cell width is the font
+  advance (146 cols × 9.0 device pitch = 1314 px), NOT the padded block width
+  (1347) / 1314 = 10.14 → every column drifted a further 1.14 px right: 15 px
+  at col 13, 48 px at col 42, ~2 cells at col 145. Chip band heights were
+  19.4 device (17.67 "local" × zoom) instead of 17.00 — a second gutter-like
+  drift vertically. That is the "chips at the gutter, highlight rects ~one
+  cell wide" the user saw; it was geometry, not delivery.
+
+**Corrected model (v1.1.1):**
+
+1. `mainRect` — unchanged layout arithmetic, DESIGN px, with click-state
+   (`layouts/.state/<name>.json`) re-applied via `mergeState`.
+2. Viewport: cached device px ÷ `zoom` → design px; `gridRect` does all math
+   in design px; `at`/size are multiplied back by zoom at the `openOverlay`
+   call; the overlay's own drawing stays in design px.
+3. Cell size from the FONT, not from avail/cols:
+   `cellW = font_size × cellWidthRatio × terminal_cell_width`,
+   `cellH = font_size × cellHeightRatio × terminal_line_height`
+   (ratios calibrated for the bundled Caskaydia Cove Nerd Font: advance
+   0.596 × 13.727 × 1.1 = 9.00 device = the FFT pitch; line box 1.126 → 17.00
+   device = measured row pitch). `cols`/`rows` from `hc get` only bound the
+   grid.
+4. Calibrated origin: measured grid origin (481.8, 106) device = design
+   (438, 96.4) = `mainRect` (438, 47) + `insets {left: 0, top: 49.4}`.
+
+**Proof (live, this machine, zoom 1.1, maximized 1840×1080, 146×54):**
+`herdr-app shot` chip detection across the whole grid: every chip left edge
+sits at `481.8 + 9.0 × col` with fractional column offset **+0.022 (≈ 0.2 px
+of antialias)** from col 1 through col 145 — no per-column growth; row tops
+`106 + 17.0 × row`, exact to the pixel (col-145 chip at 1786.8 predicted /
+1787 measured). Start cells coincide with the real glyphs on the same screen
+captured between shot and read — row 40: chip c38 = `main.js:46-60`, c70 =
+`gpui-kit.d.ts`, c85 = `20553`. Worst deviation < 0.3 px ≈ 0.03 cell,
+inside the half-cell gate on both axes at every column.
+`tests/geometry.test.mjs` pins these numbers (incl. a far-column regression
+that v1.1's `avail/cols` formula fails by >1 cell).
+
+**Fail-loud, never-guess:** `gridRect` returns null — and the mod notifies
+("Could not locate the pane's pixels…", with `herdr-app do
+quickselect.debug` writing every input it saw into `shared("quickselect.debug")`)
+— whenever the viewport or `zoom`/`font_size` is missing or the computed grid
+does not fit the main block minus one cell of slack (the stale-viewport
+case). There is NO fallback rect anywhere in the geometry code. While an
+overlay is open the sink re-checks a design-px main-rect signature every
+render: a window resize or layout change closes the overlay ("Layout changed
+— overlay closed. Reopen to refresh.") instead of letting stale chips point
+at moved cells; the next open recomputes. `quickselect.close` also closes an
+overlay orphaned by a mod reload (the id lives in `shared("quickselect.overlayId")`).
 
 Guards (accuracy or nothing): the overlay is only drawn when the focused
 pane fills its tab (single pane, or zoomed) — in a split tab the app does
@@ -205,7 +248,8 @@ the wrong pane; and not while the pane's view is scrolled off the bottom
 not the captured screen. `cols`/`rows` are the active screen; alt-screen
 apps report `scroll: null` and are fine.
 
-Known environment assumptions: display scaling 100% (window px == shot px,
-verified in the calibration shot); default pane frame (header 30 px, gap 8,
-border 1); inset constants drift if a layout frames panes very differently —
-`insets` in quickselect.json rebases them without a code change.
+Known environment assumptions: default pane frame for the header/inset
+split (any constant error there is corrected by `insets.left/top`); font
+metrics via the ratio config — other terminal fonts tune
+`cellWidthRatio`/`cellHeightRatio` (the drift they cause is exactly
+proportional to the column index, easy to read off a shot).

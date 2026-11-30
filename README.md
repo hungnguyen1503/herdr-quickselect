@@ -101,7 +101,8 @@ Optional `~/.config/herdr-app/quickselect.json`; every option and default in
 | `patterns.extra` | `[]` | JS regex strings appended to the structured set |
 | `resume.argv` | `["omp", "--resume"]` | command composed in token mode |
 | `resume.pressEnterOnUpper` | `true` | uppercase also submits |
-| `insets.left` / `right` / `top` / `bottom` | `44.5` / `2.5` / `36.5` / `6.4` | window px from the tab area to the terminal text; rebases chips on non-default pane frames |
+| `insets.left` / `right` / `top` / `bottom` | `0` / `12` / `49.4` / `0` | design px from the main block corner to the terminal grid origin (and far-edge margins); rebases chips on non-default pane frames |
+| `cellWidthRatio` / `cellHeightRatio` | `0.596` / `1.126` | terminal cell as a share of `font_size`; tune for non-default terminal fonts (drift ∝ column index) |
 | `chipFontScale` | `0.88` | label size as a share of the cell height |
 
 ## Troubleshooting
@@ -124,9 +125,18 @@ hc ls --json
   than draw chips over the neighbouring pane.
 - **"Scroll to the bottom first." toast.** Labels address active-screen
   rows; while the view shows history they would land on the wrong text.
-- **Chips sit a few pixels off.** The defaults are calibrated for a
-  100%-scaling display with the default pane frame (header 30, gap 8,
-  border 1). `insets` in `quickselect.json` rebases them per side.
+- **Chips sit a few pixels off.** The defaults are calibrated for the default
+  pane frame and the bundled Caskaydia Cove Nerd Font. A constant offset →
+  `insets.left`/`top`; drift that grows toward the right edge →
+  `cellWidthRatio`/`cellHeightRatio` (docs/configuration.md).
+- **"Could not locate the pane's pixels." toast.** The geometry inputs are
+  missing or stale (window size, zoom, font, layout). Move the pointer inside
+  the window (that refreshes the viewport cache) and retry; `herdr-app do
+  quickselect.debug` writes every value the mod saw to
+  `shared("quickselect.debug")` — `cat ~/.config/herdr-app/shared.json`.
+- **Overlay closes by itself after a resize/layout change.** Deliberate: the
+  grid moved, and stale chips would point at the wrong cells. Reopen and the
+  rect is recomputed.
 - **Paste lands with an Enter.** Only `hc send` (resume-uppercase) submits;
   clipboard paste never adds Enter. If text does not appear at all, check
   `terminal.paste` is not rebound in `keys.json`.

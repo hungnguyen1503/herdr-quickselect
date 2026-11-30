@@ -2,7 +2,7 @@
 // belong behind `checking()` guards). Shape in docs/configuration.md.
 
 import { DEFAULT_ALPHABET } from "./match.js";
-import { DEFAULT_INSETS } from "./geometry.js";
+import { DEFAULT_INSETS, DEFAULT_CELL_RATIOS } from "./geometry.js";
 
 export const DEFAULTS = {
   alphabet: DEFAULT_ALPHABET,
@@ -11,13 +11,16 @@ export const DEFAULTS = {
   resume: { argv: ["omp", "--resume"], pressEnterOnUpper: true },
   insets: { ...DEFAULT_INSETS },
   chipFontScale: 0.88,
+  cellWidthRatio: DEFAULT_CELL_RATIOS.width,
+  cellHeightRatio: DEFAULT_CELL_RATIOS.height,
 };
 
 const str = (v, fb) => (typeof v === "string" && v.length > 0 ? v : fb);
 const bool = (v, fb) => (typeof v === "boolean" ? v : fb);
 
-// Pane-frame insets (window px). Defaults are calibrated against a real
-// screenshot; override per look when a layout frames panes differently.
+// Pane-frame insets (DESIGN px — see geometry.js / docs/design.md spike 5).
+// Defaults are calibrated against a live `herdr-app shot`; override per look
+// when a layout frames panes differently.
 function mergeInsets(raw, fb) {
   const r = raw && typeof raw === "object" ? raw : {};
   const out = { ...fb };
@@ -52,6 +55,16 @@ export function mergeConfig(raw) {
       pressEnterOnUpper: bool(resume.pressEnterOnUpper, DEFAULTS.resume.pressEnterOnUpper),
     },
     insets: mergeInsets(r.insets, DEFAULTS.insets),
+    cellRatios: {
+      width: (() => {
+        const v = r.cellWidthRatio;
+        return typeof v === "number" && Number.isFinite(v) && v >= 0.3 && v <= 1.5 ? v : DEFAULTS.cellWidthRatio;
+      })(),
+      height: (() => {
+        const v = r.cellHeightRatio;
+        return typeof v === "number" && Number.isFinite(v) && v >= 0.8 && v <= 2.5 ? v : DEFAULTS.cellHeightRatio;
+      })(),
+    },
     chipFontScale: (() => {
       const v = r.chipFontScale;
       return typeof v === "number" && Number.isFinite(v) && v >= 0.4 && v <= 2 ? v : DEFAULTS.chipFontScale;

@@ -19,7 +19,10 @@ entries fall back to their default instead of breaking the mod.
   "resume": {
     "argv": ["omp", "--resume"],
     "pressEnterOnUpper": true
-  }
+  },
+  "insets": { "left": 0, "right": 12, "top": 49.4, "bottom": 0 },
+  "cellWidthRatio": 0.596,
+  "cellHeightRatio": 1.126
 }
 ```
 
@@ -33,7 +36,8 @@ entries fall back to their default instead of breaking the mod.
 | `patterns.extra` | `[]` | JavaScript regex source strings, appended to the structured set for `ctrl-shift-space` **and** to the token set for `ctrl-shift-q`. Invalid regex strings are skipped. |
 | `resume.argv` | `["omp", "--resume"]` | Command composed in token mode; each entry is POSIX-quoted if needed, then the picked token is appended. |
 | `resume.pressEnterOnUpper` | `true` | When false, an uppercase resume label still only pastes — Enter is never pressed. |
-| `insets.left` / `right` / `top` / `bottom` | `44.5` / `2.5` / `36.5` / `6.4` | Window px from the tab-content area to the terminal cell grid (pane-frame gap, border, 30 px header, grip zone, terminal padding). Calibrated for the default pane frame at 100% display scaling; adjust per side if chips sit off on a custom layout. |
+| `insets.left` / `right` / `top` / `bottom` | `0` / `12` / `49.4` / `0` | DESIGN px. `left`/`top` offset the terminal grid origin from the main block's top-left corner (pane-frame chrome: header, gap, border, terminal padding — layout dependent, calibrated for the default frame); `right`/`bottom` are far-edge margins used only by the staleness guard. If chips sit a constant distance off, adjust `left`/`top`. |
+| `cellWidthRatio` / `cellHeightRatio` | `0.596` / `1.126` | The terminal cell as a share of `font_size` (design px): glyph advance and line box. Calibrated for the bundled Caskaydia Cove Nerd Font. With another font, chips drift **proportionally to the column index** — drift right ⇒ raise `cellWidthRatio`, left ⇒ lower it (a 1% error ≈ 1.5 cells at the right edge of 146 cols). |
 | `chipFontScale` | `0.88` | Hint-label text size as a share of the cell height. 1.0 fills the cell; the default matches the calibrated machine's rendered terminal text. |
 
 ## Semantics

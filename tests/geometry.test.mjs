@@ -1,180 +1,203 @@
-// Geometry unit tests — pure math plus the spike-5 calibration target.
-// Run with `node --test tests/geometry.test.mjs`.
+// geometry.js unit tests — pure math, design pixels throughout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
 import {
   DEFAULT_INSETS,
-  paddingOf,
+  DEFAULT_CELL_RATIOS,
   nodePx,
+  paddingOf,
   findNode,
   mergeState,
   mainRect,
   gridRect,
   cellRect,
+  chipRect,
 } from "../mods/quickselect/geometry.js";
-import { mergeConfig, DEFAULTS } from "../mods/quickselect/config.js";
 
-// The engineer's live "Customized" layout, reduced to what the math reads.
-// Sizes as the app reports them (sidebar was dragged to 429; tabs wrap into
-// two rows = 107). Viewport = the shot's 1840×1080.
-const LIVE = {
+// The Customized layout on this machine, reduced to what the math reads:
+// sidebar 430 | work column [work-body(pad 8)[tabs 34? -> main]... status 28].
+const TREE = {
   id: "root",
   type: "row",
-  divider: { width: 1.0 },
+  divider: { width: 1 },
   children: [
-    { id: "sidebar", type: "column", size: { px: 429.0 }, min: 44.0, max: 480.0 },
+    {
+      id: "sidebar",
+      type: "column",
+      size: { px: 430 },
+      children: [{ id: "spaces", type: "block" }],
+    },
     {
       id: "work",
       type: "column",
       children: [
-        { id: "tabs", type: "block", size: { px: 107.0 } },
         {
           id: "work-body",
           type: "row",
-          padding: 8.0,
-          gap: 8.0,
+          padding: 8,
+          gap: 8,
           children: [
-            { id: "main", type: "block", size: { weight: 1 } },
-            { id: "panel", type: "column", size: { px: 368.0 }, hidden: true },
+            {
+              id: "main",
+              type: "column",
+              children: [{ id: "tabs", type: "block", size: { px: 39 } }],
+            },
+            { id: "panel", type: "column", size: { px: 368 }, hidden: true },
           ],
         },
-        { id: "status", type: "block", size: { px: 28.0 } },
+        { id: "status", type: "block", size: { px: 28 } },
       ],
     },
   ],
 };
-const VP = { width: 1840, height: 1080 };
 
-// ---------- mainRect ----------
+// Real inputs from the live app 2026-11-30 (maximized 1840x1080, zoom 1.1,
+// Caskaydia Cove Nerd Font, laptop dpi 96, 146x54 grid).
+const VP_DEVICE = { width: 1840, height: 1080 };
+const ZOOM = 1.1;
+const VP_DESIGN = { width: VP_DEVICE.width / ZOOM, height: VP_DEVICE.height / ZOOM };
+const FONT = { font_size: 13.7273, terminal_line_height: 1, terminal_cell_width: 1 };
 
-test("mainRect: sidebar + divider + padding, tabs above, status below, hidden panel", () => {
-  assert.deepEqual(mainRect(LIVE, VP), { x: 438, y: 115, w: 1394, h: 929 });
-});
+const gridTree = () => {
+  // tabs lives inside the main column: findNode walks, mainRect reads it.
+  const t = JSON.parse(JSON.stringify(TREE));
+  const body = t.children[1].children[0];
+  body.children[0].children = [{ id: "tabs", type: "block", size: { px: 39 } }];
+  return t;
+};
 
-test("mainRect: visible panel takes its width and the gap from the right", () => {
-  const withPanel = mergeState(LIVE, { panel: { hidden: false } });
-  const r = mainRect(withPanel, VP);
-  assert.equal(r.x, 438);
-  assert.equal(r.w, 1840 - 8 - (368 + 8) - 438);
-});
-
-test("mainRect: sidebar on the right of work reserves the right edge instead", () => {
-  const flipped = {
-    ...LIVE,
-    children: [LIVE.children[1], LIVE.children[0]],
-  };
-  const r = mainRect(flipped, VP);
-  assert.equal(r.x, 8);
-  assert.equal(r.w, 1840 - (429 + 1) - 8 - 8);
-});
-
-test("mainRect: [vertical, horizontal] padding splits the axes", () => {
-  const padded = structuredClone(LIVE);
-  padded.children[1].children[1].padding = [10, 20];
-  const r = mainRect(padded, VP);
-  assert.equal(r.x, 429 + 1 + 20);
-  assert.equal(r.y, 107 + 10);
-});
-
-test("paddingOf and nodePx ignore junk", () => {
-  assert.deepEqual(paddingOf({ padding: 4 }), [4, 4]);
-  assert.deepEqual(paddingOf({ padding: [1, 2] }), [1, 2]);
-  assert.deepEqual(paddingOf({ padding: [1, "x"] }), [0, 0]);
-  assert.deepEqual(paddingOf(null), [0, 0]);
+test("nodePx reads px sizes, ignores weight", () => {
+  assert.equal(nodePx({ size: { px: 240 } }), 240);
   assert.equal(nodePx({ size: { weight: 2 } }), null);
-  assert.equal(nodePx({ size: { px: 12 } }), 12);
+  assert.equal(nodePx(null), null);
 });
 
-// ---------- mergeState ----------
-
-test("mergeState applies persisted px sizes and hidden flags; idempotent", () => {
-  const base = structuredClone(LIVE);
-  // base has sidebar 429 already; state drags it to 500 and hides status
-  const merged = mergeState(base, {
-    sidebar: { size: { px: 500 } },
-    status: { hidden: true },
-  });
-  assert.equal(nodePx(findNode(merged, "sidebar")), 500);
-  assert.equal(findNode(merged, "status").hidden, true);
-  // applying the merged tree again with the same state changes nothing
-  const again = mergeState(merged, { sidebar: { size: { px: 500 } }, status: { hidden: true } });
-  assert.equal(nodePx(findNode(again, "sidebar")), 500);
-  // the original tree is untouched
-  assert.equal(nodePx(findNode(base, "sidebar")), 429);
+test("paddingOf normalizes number / pair / missing", () => {
+  assert.deepEqual(paddingOf({ padding: 8 }), [8, 8]);
+  assert.deepEqual(paddingOf({ padding: [4, 12] }), [4, 12]);
+  assert.deepEqual(paddingOf({}), [0, 0]);
+  assert.deepEqual(paddingOf({ padding: [1, 2, 3] }), [0, 0]);
 });
 
-test("mergeState: no state → same tree", () => {
-  assert.equal(mergeState(LIVE, null), LIVE);
-  assert.equal(mergeState(LIVE, {}), LIVE);
+test("findNode walks by id, depth-capped", () => {
+  assert.equal(findNode(TREE, "status").type, "block");
+  assert.equal(findNode(TREE, "nope"), null);
 });
 
-// ---------- gridRect + the spike-5 calibration ----------
-
-test("gridRect on the live layout matches the screenshot calibration", () => {
-  const g = gridRect(LIVE, VP, 146, 52);
-  // Calibrated against .tmp/live2.png (see docs/design.md "Spike 5"):
-  // text grid x 482.5→1830.5, row0 top 151.5, cellH 17.041, cellW ~9.23.
-  assert.ok(Math.abs(g.x - 482.5) < 1, "originX " + g.x);
-  assert.ok(Math.abs(g.y - 151.5) < 1, "originY " + g.y);
-  assert.ok(Math.abs(g.cellW - 9.23) < 0.05, "cellW " + g.cellW);
-  assert.ok(Math.abs(g.cellH - 17.041) < 0.05, "cellH " + g.cellH);
-  assert.equal(g.cols, 146);
-  assert.equal(g.rows, 52);
-  assert.equal(g.x + g.w, 1832 - DEFAULT_INSETS.right);
+test("mergeState applies click-state patches by id", () => {
+  const patched = mergeState(TREE, { sidebar: { size: { px: 500 }, hidden: true } });
+  assert.equal(patched.children[0].size.px, 500);
+  assert.equal(patched.children[0].hidden, true);
+  assert.equal(TREE.children[0].size.px, 430); // original untouched
+  assert.equal(mergeState(TREE, null), TREE);
 });
 
-test("gridRect: insets override replaces single sides only", () => {
-  const g = gridRect(LIVE, VP, 146, 52, { left: 10 });
-  assert.equal(g.x, 438 + 10);
-  assert.equal(g.cellH, (929 - DEFAULT_INSETS.top - DEFAULT_INSETS.bottom) / 52);
+test("mainRect: sidebar + divider + padding on the left, tabs above, status below", () => {
+  const m = mainRect(TREE, VP_DESIGN);
+  assert.ok(m);
+  assert.equal(m.x, 430 + 1 + 8);
+  assert.equal(m.y, 39 + 8); // tabs 39 + padV = live main.y 47
+  assert.ok(Math.abs(m.w - (VP_DESIGN.width - 439 - 8)) < 1e-9);
+  assert.ok(Math.abs(m.h - (VP_DESIGN.height - 28 - 8 - m.y)) < 1e-9);
 });
 
-test("gridRect: refuses to guess without viewport or grid size", () => {
-  assert.equal(gridRect(LIVE, null, 146, 52), null);
-  assert.equal(gridRect(LIVE, VP, 0, 52), null);
-  assert.equal(gridRect(null, VP, 80, 24), null);
-  // a viewport smaller than the chrome leaves no grid
-  assert.equal(gridRect(LIVE, { width: 200, height: 300 }, 80, 24), null);
+test("mainRect fails loud without a usable viewport — never defaults", () => {
+  assert.equal(mainRect(TREE, null), null);
+  assert.equal(mainRect(TREE, { width: 0, height: 900 }), null);
+  assert.equal(mainRect(TREE, { width: NaN, height: 900 }), null);
+  assert.equal(mainRect(TREE, { width: 1840 }), null);
+  assert.equal(mainRect(null, VP_DESIGN), null);
 });
 
-test("gridRect: 1×1 grid", () => {
-  const g = gridRect(LIVE, VP, 1, 1);
-  assert.equal(g.cellW, g.w);
-  assert.equal(g.cellH, g.h);
+test("sidebar hidden frees its width; sidebar on the right clips the work column", () => {
+  const hidden = JSON.parse(JSON.stringify(TREE));
+  hidden.children[0].hidden = true;
+  assert.equal(mainRect(hidden, VP_DESIGN).x, 8);
+
+  const flipped = JSON.parse(JSON.stringify(TREE));
+  flipped.children = [flipped.children[1], flipped.children[0]];
+  const m = mainRect(flipped, VP_DESIGN);
+  assert.equal(m.x, 8);
+  assert.ok(Math.abs(m.w - (VP_DESIGN.width - 431 - 8 - 8)) < 1e-9); // x=8, right=vw-431-8
 });
 
-// ---------- cellRect ----------
-
-test("cellRect maps cells to overlay-local pixels", () => {
-  const g = gridRect(LIVE, VP, 146, 52);
-  const c0 = cellRect(g, 0, 0, 1);
-  assert.deepEqual(c0, { left: 0, top: 0, width: Math.round(g.cellW), height: Math.round(g.cellH) });
-  const mid = cellRect(g, 10, 20, 5);
-  assert.equal(mid.left, Math.round(20 * g.cellW));
-  assert.equal(mid.top, Math.round(10 * g.cellH));
-  assert.equal(mid.width, Math.round(5 * g.cellW));
+test("panel shown on the right subtracts from main", () => {
+  const shown = JSON.parse(JSON.stringify(TREE));
+  shown.children[1].children[0].children[1].hidden = false;
+  const m = mainRect(shown, VP_DESIGN);
+  assert.ok(Math.abs(m.w - (VP_DESIGN.width - 439 - 8 - 368 - 8)) < 1e-9);
 });
 
-test("cellRect clamps into the grid: negative, far right, last row, wide spans", () => {
-  const g = gridRect(LIVE, VP, 10, 5);
-  assert.equal(cellRect(g, 0, -3).left, 0);
-  assert.equal(cellRect(g, 99, 0).top, Math.round(4 * g.cellH));
-  const edge = cellRect(g, 4, 9, 7); // one cell left at the right edge
-  assert.equal(edge.left, Math.round(9 * g.cellW));
-  assert.equal(edge.width, Math.round(1 * g.cellW));
-  assert.ok(edge.left + edge.width <= Math.round(g.w) + 1);
+test("gridRect: cell size comes from the FONT, not from avail/cols", () => {
+  const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54, DEFAULT_INSETS, DEFAULT_CELL_RATIOS);
+  assert.ok(g, "live inputs must produce a grid");
+  // device pitch measured 9.0 -> design 8.18; row 17.0 -> 15.455
+  assert.ok(Math.abs(g.cellW - 13.7273 * 0.596) < 1e-6);
+  assert.ok(Math.abs(g.cellH - 13.7273 * 1.126) < 1e-6);
+  // origin: sidebar 430 + divider 1 + pad 8 + left inset 0; tabs 34 + 8 + top 49.5
+  assert.ok(Math.abs(g.x - 439) < 0.5);
+  assert.ok(Math.abs(g.y - 96.4) < 0.3, "y0 design must be 96.4 (measured), got " + g.y);
 });
 
-// ---------- config: the new keys ----------
+test("gridRect: half-cell accuracy at the far column (v1.1 gutter regression)", () => {
+  const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54, DEFAULT_INSETS, DEFAULT_CELL_RATIOS);
+  // Ground truth from `herdr-app shot` pixel analysis: grid origin device
+  // (482, 106), device cell pitch (9.0, 17.0). Chip at col 85 must land at
+  // device x 482 + 85*9 = 1247, within half a cell (4.5 device px).
+  const devX = (designLocalX) => g.x * ZOOM + designLocalX * ZOOM;
+  const devY = (row) => g.y * ZOOM + row * g.cellH * ZOOM;
+  const col85 = devX(cellRect(g, 0, 85).left);
+  assert.ok(Math.abs(col85 - (482 + 85 * 9.0)) <= 4.5, `col85 at ${col85}`);
+  const col145 = devX(cellRect(g, 0, 145).left);
+  assert.ok(Math.abs(col145 - (482 + 145 * 9.0)) <= 4.5, `col145 at ${col145}`);
+  assert.ok(Math.abs(devY(8) - (106 + 8 * 17.0)) <= 8.5, `row8 at ${devY(8)}`);
+});
 
-test("mergeConfig validates insets and chipFontScale, keeping defaults for junk", () => {
-  const c = mergeConfig({ insets: { left: -4, top: 20, bottom: 9999 }, chipFontScale: "big" });
-  assert.equal(c.insets.left, DEFAULT_INSETS.left);
-  assert.equal(c.insets.top, 20);
-  assert.equal(c.insets.bottom, DEFAULT_INSETS.bottom); // clamped by range
-  assert.equal(c.chipFontScale, DEFAULTS.chipFontScale);
-  const ok = mergeConfig({ insets: { left: 30, right: 4, top: 40, bottom: 8 }, chipFontScale: 1 });
-  assert.deepEqual(ok.insets, { left: 30, right: 4, top: 40, bottom: 8 });
-  assert.equal(ok.chipFontScale, 1);
+test("gridRect: stale or missing viewport fails instead of drawing at the gutter", () => {
+  // Viewport captured before the window was restored to 1248 device px:
+  // the 146-column grid no longer fits the main block -> null, not a guess.
+  const stale = { width: 1248 / ZOOM, height: 681 / ZOOM };
+  assert.equal(gridRect(gridTree(), stale, FONT, 146, 54), null);
+  assert.equal(gridRect(gridTree(), null, FONT, 146, 54), null);
+  assert.equal(gridRect(gridTree(), VP_DESIGN, {}, 146, 54), null); // no font_size
+  assert.equal(gridRect(gridTree(), VP_DESIGN, FONT, 146, 54, DEFAULT_INSETS, {}), null);
+  assert.equal(gridRect(gridTree(), VP_DESIGN, FONT, 0, 54), null);
+});
+
+test("window grows, rewrapped terminal: cells and origin must not drift", () => {
+  // Wider window (2560 device) rewrapped to 180 cols. v1 recomputed cell
+  // width as avail/cols, so chips drifted; with font metrics they must not.
+  const vp2 = { width: 2560 / ZOOM, height: VP_DEVICE.height / ZOOM };
+  const g146 = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54);
+  const g180 = gridRect(gridTree(), vp2, FONT, 180, 54);
+  assert.ok(g180, "180 cols fit a 2560px window");
+  assert.equal(g146.cellW, g180.cellW);
+  assert.ok(Math.abs(g146.x - g180.x) < 1e-9);
+  // col 175 device x must equal origin + 175 x the 9.0 device pitch, +-half cell
+  const devX = g180.x * ZOOM + cellRect(g180, 0, 175).left * ZOOM;
+  assert.ok(Math.abs(devX - (g180.x * ZOOM + 175 * 9.0)) <= 4.5, "devX " + devX);
+});
+
+test("gridRect: line-height and cell-width multipliers scale the cells", () => {
+  const g = gridRect(gridTree(), VP_DESIGN, { ...FONT, terminal_line_height: 1.5, terminal_cell_width: 1.1 }, 120, 30);
+  assert.ok(g);
+  assert.ok(Math.abs(g.cellH / FONT.font_size / 1.126 - 1.5) < 1e-6);
+  assert.ok(Math.abs(g.cellW / FONT.font_size / 0.596 - 1.1) < 1e-6);
+});
+
+test("cellRect is overlay-local and clamps to the grid", () => {
+  const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54);
+  const c = cellRect(g, 3, 10, 20);
+  assert.equal(c.left, 10 * g.cellW);
+  assert.equal(c.top, 3 * g.cellH);
+  assert.equal(c.width, 20 * g.cellW);
+  assert.equal(c.height, g.cellH);
+  assert.equal(cellRect(g, 0, 140, 50).width, 6 * g.cellW);
+  assert.equal(cellRect(g, 0, 146, 5).width, 0);
+});
+
+test("chipRect keeps a minimum of one cell", () => {
+  const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54);
+  assert.equal(chipRect(g, 1, 5, 1).width, g.cellW);
+  assert.equal(chipRect(g, 1, 5, 0).width, g.cellW);
 });

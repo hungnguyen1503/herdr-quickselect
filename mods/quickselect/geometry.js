@@ -1,33 +1,38 @@
-// Quick Select geometry — focused pane cell grid in WINDOW pixels.
+// Quick Select geometry — the focused pane's cell grid, in DESIGN pixels.
 //
-// Spike 5 outcome (docs/design.md "Spike 5"): Herdr gives no mod a pane pixel
-// rectangle. The grid is reconstructed arithmetically:
+// Coordinate spaces (proven live 2026-11-30, see docs/design.md "Spike 5"):
+//   * `window.viewport_size()` returns DEVICE/window px (1840x1080 maximized).
+//   * the layout tree, every element style, and the content drawn inside an
+//     overlay are DESIGN px ("write sizes as designed at zoom 1").
+//   * the only bridge is `settings().zoom` (device = design x zoom).
+// So: convert the viewport to design px once, do all math in design px, and
+// multiply by zoom ONLY at the openOverlay `at`/`width`/`height` call.
 //
-//   main block rect   from the layout tree (sidebar px + divider + work-body
-//                     padding; tabs px on top; status px at the bottom; panel
-//                     px + gap when it is shown) — the same arithmetic the
-//                     hover-focus mod uses for its fallback rects.
-//   grid rect         = main rect inset by the pane-frame chrome constants,
-//                     calibrated against a real `herdr-app shot` to sub-pixel
-//                     accuracy (see DEFAULT_INSETS).
-//   cell(col,row)     = grid origin + col·cellW, row·cellH with
-//                     cellW = gridW / cols, cellH = gridH / rows, cols/rows from
-//                     `hc get <terminal> --json` (both fields exist; verified).
+// Cell size is NOT gridWidth/cols: the terminal pads its block, so
+// gridWidth/cols absorbs up to a whole cell of slack and the chips drift
+// right as the columns grow (the v1.1.0 gutter bug). Herdr fits N columns of
+// a fixed font advance into the block; the advance is font_size x ratio at
+// zoom 1. Ratios default to the bundled Caskaydia Cove Nerd Font measured off
+// `herdr-app shot` (col pitch 9.0 device / 1.1 zoom / 13.727 font = 0.596;
+// row pitch 17.0 device = 0.6 x 15.455... measured cellH 15.455 design /
+// font_size 13.727 = 1.126). Other mono fonts: tune `cellWidthRatio` /
+// `cellHeightRatio` in quickselect.json (docs/configuration.md).
 //
-// Layout px == shot px on the calibrated machine (display scaling 100%); the
-// overlay is positioned in the same space the layout reports, so the ratio
-// cancels wherever it is 1:1. `settings()` multipliers (terminal_cell_width /
-// terminal_line_height) and the frame style (header height, gap, border) only
-// change what the app fits into the same rect; deriving cell size from
-// cols/rows over the real grid width absorbs them, so they are NOT multiplied
-// in again here (doing so would double-count).
-//
-// Everything is pure (plain objects in, numbers out) for unit tests; the file
-// reads live in main.js.
-
-export const DEFAULT_INSETS = { left: 44.5, right: 2.5, top: 36.5, bottom: 6.4 };
+// Everything is pure (plain objects in, numbers out) for unit tests; live
+// reads happen in main.js. Returns null whenever an input is missing,
+// stale, or inconsistent — callers must notify, NEVER draw at a guess.
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+// Default pane-frame chrome offsets, DESIGN px, calibrated against
+// `herdr-app shot` on this machine (Customized layout, laptop 15.6").
+// left/top position the grid origin inside the main block; right/bottom are
+// the slack the terminal leaves at the far edges — used only as sanity
+// margins, never for cell math.
+export const DEFAULT_INSETS = { left: 0, right: 12, top: 49.4, bottom: 0 };
+
+// Font advance / line-box ratios of the terminal font at zoom 1 (see header).
+export const DEFAULT_CELL_RATIOS = { width: 0.596, height: 1.126 };
 
 // Layout nodes: size may be { px } or { weight }; padding may be a number or
 // [vertical, horizontal] (AGENTS.md "Properties any node can have").
@@ -57,7 +62,7 @@ export function findNode(node, id, depth = 0) {
 // (layouts/.state/<name>.json → { nodes: { id: { size, hidden, ... } } }) to a
 // tree. `nodes` is that id→patch map (main.js unwraps `.nodes`). Idempotent
 // when the tree already has them (what layout() reports differs by app
-// version; re-applying the persisted state is safe either way).
+// version; re-applying the persisted state is safe even if it already merged).
 export function mergeState(tree, nodes) {
   if (!tree || !nodes || typeof nodes !== "object" || !Object.keys(nodes).length) return tree;
   const apply = (n) => {
@@ -77,13 +82,15 @@ export function mergeState(tree, nodes) {
   return apply(tree);
 }
 
-// The `main` content rect: the area the pane frames are laid out in. Mirrors
-// hover-focus layoutMetrics: sidebar + root divider + work-body padding;
-// tabs above, status below, panel (files/changes) beside main when visible.
+// The `main` content rect in DESIGN px: sidebar + root divider + work-body
+// padding on the left, tabs above, status below, panel beside when shown.
+// `viewport` MUST already be design px. Returns null when anything needed is
+// unusable — the caller must fail loud, never fall back.
 export function mainRect(layoutObj, viewport) {
   const vw = num(viewport && viewport.width);
   const vh = num(viewport && viewport.height);
   if (!layoutObj || typeof layoutObj !== "object" || !Array.isArray(layoutObj.children)) return null;
+  if (vw === null || vh === null || vw <= 0 || vh <= 0) return null;
   const rootChildren = layoutObj.children;
   const sidebar = findNode(layoutObj, "sidebar");
   const sidebarVisible = Boolean(sidebar && !sidebar.hidden);
@@ -115,49 +122,73 @@ export function mainRect(layoutObj, viewport) {
     (sidebarOnRight ? 0 : sidebarReserve) +
     padH +
     (panelVisible && panelOnLeft ? panelWidth + bodyGap : 0);
-  let right = vw === null ? null : (sidebarOnRight ? vw - sidebarReserve : vw) - padH;
-  if (right !== null && panelVisible && !panelOnLeft) right -= panelWidth + bodyGap;
+  let right = (sidebarOnRight ? vw - sidebarReserve : vw) - padH;
+  if (panelVisible && !panelOnLeft) right -= panelWidth + bodyGap;
   const y = tabsHeight + padV;
-  const bottom = vh === null ? null : vh - statusHeight - padV;
-  if (right === null || bottom === null) return null; // viewport needed
-  return { x, y, w: Math.max(0, right - x), h: Math.max(0, bottom - y) };
+  const bottom = vh - statusHeight - padV;
+  const w = right - x;
+  const h = bottom - y;
+  if (w <= 0 || h <= 0) return null;
+  return { x, y, w, h };
 }
 
-// The terminal cell grid inside the pane frame, plus its cell size.
-// `insets` are the pane-frame chrome constants (config `insets` overrides).
-// Returns null when anything is unusable, so callers must notify, not draw.
-export function gridRect(layoutObj, viewport, cols, rows, insets = DEFAULT_INSETS) {
+// The terminal cell grid inside the pane frame, DESIGN px, plus its cell size.
+//   layoutObj  effective layout tree (design px)
+//   viewportD  window viewport converted to design px (x / zoom)
+//   font       settings(): { font_size, terminal_line_height, terminal_cell_width }
+//   cols/rows  from `hc get <terminal> --json`
+//   insets     user/config pane-frame offsets (design px)
+//   ratios     { width, height } font metrics ratios (see header)
+// Returns null when any input is missing/stale/inconsistent (fail loud).
+export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAULT_INSETS, ratios = DEFAULT_CELL_RATIOS) {
   const c = Math.floor(num(cols) ?? 0);
   const r = Math.floor(num(rows) ?? 0);
-  const main = mainRect(layoutObj, viewport);
-  if (!main || main.w <= 0 || main.h <= 0 || c < 1 || r < 1) return null;
-  const i = { ...DEFAULT_INSETS, ...(insets && typeof insets === "object" ? insets : {}) };
-  const x = main.x + Math.max(0, num(i.left) ?? DEFAULT_INSETS.left);
-  const y = main.y + Math.max(0, num(i.top) ?? DEFAULT_INSETS.top);
-  const w = main.w - Math.max(0, num(i.left) ?? 0) - Math.max(0, num(i.right) ?? 0);
-  const h = main.h - Math.max(0, num(i.top) ?? 0) - Math.max(0, num(i.bottom) ?? 0);
-  if (w <= 0 || h <= 0) return null;
-  return { x, y, w, h, cols: c, rows: r, cellW: w / c, cellH: h / r };
+  const fontSize = num(font && font.font_size);
+  const lhMul = num(font && font.terminal_line_height) ?? 1;
+  const cwMul = num(font && font.terminal_cell_width) ?? 1;
+  const rw = num(ratios && ratios.width);
+  const rh = num(ratios && ratios.height);
+  const main = mainRect(layoutObj, viewportD);
+  if (!main || c < 1 || r < 1) return null;
+  if (fontSize === null || fontSize <= 0 || rw === null || rh === null || rw <= 0 || rh <= 0) return null;
+  const cellW = fontSize * rw * cwMul;
+  const cellH = fontSize * rh * lhMul;
+  if (!(cellW > 0.5 && cellH > 0.5)) return null;
+  const ins = insets && typeof insets === "object" ? insets : {};
+  const left = num(ins.left) ?? DEFAULT_INSETS.left;
+  const top = num(ins.top) ?? DEFAULT_INSETS.top;
+  const right = num(ins.right) ?? DEFAULT_INSETS.right;
+  const bottom = num(ins.bottom) ?? DEFAULT_INSETS.bottom;
+
+  const x = main.x + left;
+  const y = main.y + top;
+  const gw = c * cellW;
+  const gh = r * cellH;
+
+  // Staleness guard: the grid must sit inside the main block minus its
+  // far-edge slack. If it does not, the viewport/layout/font no longer
+  // describe this window — the classic source of gutter-collapsed chips.
+  // The terminal can leave up to one cell of unused width and one of height.
+  if (x + gw > main.x + main.w - right + cellW + 0.5) return null;
+  if (y + gh > main.y + main.h - bottom + cellH + 0.5) return null;
+
+  return { x, y, w: gw, h: gh, cols: c, rows: r, cellW, cellH, origin: { x: main.x, y: main.y } };
 }
 
-// Cell rectangle in overlay-local pixels (the overlay sits exactly on the
-// grid origin): match at (row, col) spanning `len` cells. Clamped to the grid.
+// Cell rectangle in overlay-local DESIGN pixels (the overlay sits exactly on
+// the grid origin): match at (row, col) spanning `len` cells. Clamped to grid.
 export function cellRect(g, row, col, len = 1) {
-  if (!g) return null;
-  const c0 = Math.min(Math.max(0, col), g.cols - 1);
-  const r0 = Math.min(Math.max(0, row), g.rows - 1);
-  const span = Math.min(Math.max(1, len), g.cols - c0);
+  const l = Math.max(0, Math.min(len, g.cols - col));
   return {
-    left: Math.round(c0 * g.cellW),
-    top: Math.round(r0 * g.cellH),
-    width: Math.round(span * g.cellW),
-    height: Math.round(g.cellH),
+    left: col * g.cellW,
+    top: row * g.cellH,
+    width: l * g.cellW,
+    height: g.cellH,
   };
 }
 
-// Chip box: `label.length` cells wide from the match start, clamped like the
+// Chip box: `labelLen` cells wide from the match start, clamped like the
 // highlight, in the same local space.
 export function chipRect(g, row, col, labelLen) {
-  if (!g) return null;
-  return cellRect(g, row, col, Math.max(1, Math.min(num(labelLen) ?? 1, g.cols - col)));
+  return cellRect(g, row, col, Math.max(1, labelLen));
 }
