@@ -1,0 +1,5 @@
+{
+  "complete": true,
+  "how": "screen",
+  "text": "$ kubectl get pods -n demo\nNAME READY STATUS RESTARTS AGE\napi-7f9c8-2xlq2 1/1 Running 0 4d\nsee https://ci.example.com/builds/12345 colour #c8d3f5\nconfig /srv/app/settings.yaml error 2026-09-02 23:11:00\ndiag C:\\dir\\file.c:12:3 share \\\\filesrv\\app\\demo.log\ncommit 1a2b3c4d5e6f7a8b9c0d image sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nlisten 203.0.113.7:8080 flag 0x1234UL version 1.2.3-rc1\nnic 00:1A:2B:3C:4D:5E kernel [    0.123456] uuid 123e4567-e89b-12d3-a456-426614174000\n+++ b/src/old/app.js moved a/foo/b.c\n$ omp --resume a1b2c3d4 at prompt pi=3.14159\n"
+}

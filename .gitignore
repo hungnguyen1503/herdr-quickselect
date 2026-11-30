@@ -1,0 +1,8 @@
+node_modules/
+*.log
+.tmp/
+bin/*.exe
+bin/*~
+.DS_Store
+mods/*/gpui-kit.d.ts
+herdr.d.ts

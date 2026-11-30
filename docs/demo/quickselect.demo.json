@@ -1,0 +1,69 @@
+{
+  "title": "quick select",
+  "cols": 78,
+  "rows": 18,
+  "fontPx": 15,
+  "stepMs": 150,
+  "scenes": [
+    {
+      "lines": [
+        "$ cargo build --release",
+        "   Compiling demo v1.2.3-rc1",
+        "error[E0308]: mismatched types",
+        "  --> src/parser.cpp:42:7",
+        "help: see https://rustc.example/E0308",
+        "note: image sha256:1234abcd...5678def0",
+        "",
+        "# the terminal screen, before any key is pressed"
+      ],
+      "hold": 12
+    },
+    {
+      "lines": [
+        "+ quick select -------------------------------------------------+",
+        "| error[E0308]: mismatched types                               |",
+        "|   --> [a]src/parser.cpp:42:7                                 |",
+        "| help: [b]https://rustc.example/E0308                         |",
+        "| note: [c]sha256:1234abcd...5678def0                          |",
+        "|       [d]v1.2.3-rc1                                          |",
+        "| > _  type a label to copy · UPPERCASE pastes                 |",
+        "+--------------------------------------------------------------+",
+        "",
+        "# ctrl-shift-space: every match gets a chip, bottom rows first"
+      ],
+      "hold": 12
+    },
+    {
+      "lines": [
+        "$ cargo build --release",
+        "error[E0308]: mismatched types",
+        "  --> src/parser.cpp:42:7",
+        "$ ",
+        "",
+        "# B (uppercase hint) copied the URL and pasted it at the prompt",
+        "# a lowercase hint would have stopped at the clipboard"
+      ],
+      "hold": 18,
+      "type": {
+        "line": 3,
+        "text": "https://rustc.example/E0308"
+      }
+    },
+    {
+      "lines": [
+        "$ omp sessions",
+        "a1b2c3d4  auth flow   2h ago",
+        "e5f6a7b8  parser fix  3d ago",
+        "$ ",
+        "resuming a1b2c3d4 ...",
+        "",
+        "# ctrl-shift-q: one label picks the token; UPPERCASE also hits Enter"
+      ],
+      "hold": 20,
+      "type": {
+        "line": 3,
+        "text": "omp --resume a1b2c3d4"
+      }
+    }
+  ]
+}

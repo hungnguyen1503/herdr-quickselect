@@ -1,0 +1,47 @@
+# Quick Select configuration
+
+Optional file: `~/.config/herdr-app/quickselect.json` (a mod can also publish
+the same shape at `shared("quickselect.config")`, which wins). Malformed
+entries fall back to their default instead of breaking the mod.
+
+```json
+{
+  "alphabet": "asdfqwerzxcvjklmiuopghtybn",
+  "colors": {
+    "labelFg": "#222436",
+    "labelBg": "#ffc777",
+    "matchFg": "#c8d3f5",
+    "matchBg": "#2d3f76"
+  },
+  "patterns": {
+    "extra": ["\\bTODO-\\d+\\b"]
+  },
+  "resume": {
+    "argv": ["omp", "--resume"],
+    "pressEnterOnUpper": true
+  }
+}
+```
+
+| Option | Default | Values |
+|:---|:---|:---|
+| `alphabet` | `asdfqwerzxcvjklmiuopghtybn` | Any string of distinct letters. One hint per character while the match count fits; two-character hints otherwise (26 letters give room for 702 hints). Lowercase is compared — you may type Shift or Caps. |
+| `colors.labelFg` | `#222436` | Text colour of the hint chip. |
+| `colors.labelBg` | `#ffc777` | Background colour of the hint chip. |
+| `colors.matchFg` | `#c8d3f5` | Text colour of a highlighted match. |
+| `colors.matchBg` | `#2d3f76` | Background colour of a highlighted match. |
+| `patterns.extra` | `[]` | JavaScript regex source strings, appended to the structured set for `ctrl-shift-space` **and** to the token set for `ctrl-shift-q`. Invalid regex strings are skipped. |
+| `resume.argv` | `["omp", "--resume"]` | Command composed in token mode; each entry is POSIX-quoted if needed, then the picked token is appended. |
+| `resume.pressEnterOnUpper` | `true` | When false, an uppercase resume label still only pastes — Enter is never pressed. |
+
+## Semantics
+
+- **UPPERCASE** means every letter of the hint typed while Shift/Caps was
+  down (`AA`, not `Aa`). It decides copy-vs-paste in structured mode and
+  paste-vs-submit in resume mode.
+- Identical texts on the screen share one hint. Hints are ordered with the
+  match nearest the bottom of the visible screen first.
+- A wrong prefix dims the non-matching chips instead of firing anything;
+  Backspace removes typed letters. `Esc` closes without acting.
+- The overlay acts on the terminal that was focused when it opened, even if
+  focus moved while you were typing.
