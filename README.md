@@ -26,7 +26,7 @@ single Enter an uppercase label asks for, and it never touches the agent.
 
 ## Features
 
-![quickselect: the screen replica with amber hint chips, then a label typed and the resumed session at the prompt](docs/demo/quickselect.gif)
+![quickselect: amber hint chips drawn in place over the live terminal text, then a label typed and the resumed session at the prompt](docs/demo/quickselect.gif)
 
 - **Structured set**: WezTerm's built-in quick-select patterns (URL, unix
   path, git sha, IPv4/IPv6, hex, 4+-digit number, `#rrggbb`, UUID, docker
@@ -37,9 +37,12 @@ single Enter an uppercase label asks for, and it never touches the agent.
   omp session id — whatever shape it is — is one label away.
 - **One label per identical text**: repeated strings share a hint, ordered
   bottom-of-screen first, like WezTerm.
-- **Replica overlay**: the dialog redraws the captured rows, dims unmatched
-  text, and lights only the chips that match what you have typed; Backspace
-  edits, Esc cancels, the terminal itself is never disturbed.
+- **In-place hints, no popup**: label chips and translucent highlights are
+  drawn over the focused pane's own text, at the cells where the real glyphs
+  are — nothing moves, the terminal stays exactly as it is; chips dim to
+  what you have typed, Backspace edits, `Esc` cancels and hands the keyboard
+  back. Works when the pane fills its tab (single pane or zoomed); in a split
+  tab or scrolled history it tells you instead of drawing on the wrong text.
 - **UPPERCASE acts harder**: a label typed fully uppercase also pastes the
   text into the terminal (copy mode) or presses Enter (resume mode).
 - **Paste without Enter**: lower-case resume pastes `omp --resume …` at the
@@ -94,10 +97,12 @@ Optional `~/.config/herdr-app/quickselect.json`; every option and default in
 |:---|:---|:---|
 | `alphabet` | `asdfqwerzxcvjklmiuopghtybn` | letters for labels |
 | `colors.labelFg` / `labelBg` | `#222436` / `#ffc777` | label chip |
-| `colors.matchFg` / `matchBg` | `#c8d3f5` / `#2d3f76` | match highlight |
+| `colors.matchBg` | `#2d3f76` | match highlight (painted at ~44% alpha) |
 | `patterns.extra` | `[]` | JS regex strings appended to the structured set |
 | `resume.argv` | `["omp", "--resume"]` | command composed in token mode |
 | `resume.pressEnterOnUpper` | `true` | uppercase also submits |
+| `insets.left` / `right` / `top` / `bottom` | `44.5` / `2.5` / `36.5` / `6.4` | window px from the tab area to the terminal text; rebases chips on non-default pane frames |
+| `chipFontScale` | `0.88` | label size as a share of the cell height |
 
 ## Troubleshooting
 
@@ -114,6 +119,14 @@ hc ls --json
   pane header held focus; click into the terminal and press again.
 - **Only a few labels on a busy screen.** The structured set is deliberately
   conservative — use `ctrl-shift-q` token mode, or add `patterns.extra`.
+- **"Zoom it first" toast.** In-place hints need the focused pane alone in
+  its tab (it may be zoomed); in a split tab Quick Select refuses rather
+  than draw chips over the neighbouring pane.
+- **"Scroll to the bottom first." toast.** Labels address active-screen
+  rows; while the view shows history they would land on the wrong text.
+- **Chips sit a few pixels off.** The defaults are calibrated for a
+  100%-scaling display with the default pane frame (header 30, gap 8,
+  border 1). `insets` in `quickselect.json` rebases them per side.
 - **Paste lands with an Enter.** Only `hc send` (resume-uppercase) submits;
   clipboard paste never adds Enter. If text does not appear at all, check
   `terminal.paste` is not rebound in `keys.json`.

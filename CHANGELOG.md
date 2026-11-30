@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
+### Changed
+
+- In-place hints replace the dialog: label chips and translucent match
+  highlights are drawn over the focused pane's own text at its real cell
+  positions (transparent, borderless overlay window pinned to the
+  reconstructed terminal grid); no screen replica, no dimmed window.
+- The hint bar moved into the bottom of the pane; Esc closes the overlay and
+  hands the keyboard back to the terminal.
+- Matching, labels, resume composition, actions and keys are unchanged.
+
+### Added
+
+- `mods/quickselect/geometry.js`: focused-pane cell grid in window pixels
+  from `layout()` + click state + `hc get` cols/rows, with screenshot-
+  calibrated pane-frame insets; unit-tested against the live calibration.
+- Config `insets.{left,right,top,bottom}` and `chipFontScale`
+  (docs/configuration.md).
+- Guards with toasts instead of wrong drawing: split tab that is not zoomed,
+  view scrolled off the bottom, viewport not yet measured.
+
+### Removed
+
+- The centered dialog replica and its sizing code; `colors.matchFg` (the
+  terminal draws its own glyphs now — nothing recolors them).
+
 ## [1.0.0] - 2026-11-30
 
 ### Added
@@ -21,5 +48,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `~/.config/herdr-app/quickselect.json`: alphabet, colours, extra patterns,
   resume argv, press-Enter switch.
 
-[Unreleased]: https://github.com/hungnguyen1503/herdr-quickselect/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/hungnguyen1503/herdr-quickselect/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/hungnguyen1503/herdr-quickselect/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/hungnguyen1503/herdr-quickselect/releases/tag/v1.0.0

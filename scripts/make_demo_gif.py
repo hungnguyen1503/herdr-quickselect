@@ -119,6 +119,54 @@ def cell_metrics(font: ImageFont.FreeTypeFont) -> tuple[int, int]:
     return int(round(font.getlength("M"))), int(round(font.size * 1.45))
 
 
+def mix(c1: str, c2: str, t: float) -> str:
+    """Blend two #rrggbb colours; t is the share of c2."""
+    a = [int(c1[i : i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(a[i] + (b[i] - a[i]) * t):02x}" for i in range(3))
+
+
+# Quick Select colours, same defaults as the mod (docs/configuration.md).
+LABEL_BG = "#ffc777"
+LABEL_FG = "#222436"
+MATCH_BG = "#2d3f76"
+
+
+def draw_hint_boxes(draw, scene, cell, chrome_h, pad):
+    """Match highlights UNDER the text: the translucent fill the real overlay
+    lets the glyphs show through, so in the GIF the text is drawn on top."""
+    cw, lh = cell
+    for hint in scene.get("hints", []):
+        if bool(hint.get("dim")):
+            continue
+        row, col = int(hint["row"]), int(hint["col"])
+        x0 = pad + col * cw
+        y0 = chrome_h + pad + row * lh
+        span = max(1, int(hint.get("len", 1)))
+        draw.rectangle(
+            [x0, y0, x0 + span * cw - 1, y0 + lh - 1],
+            fill=mix(C["bg"], MATCH_BG, 0.35),
+        )
+
+
+def draw_hint_chips(draw, scene, font, cell, chrome_h, pad):
+    """Label chips OVER the text (the chip cell is covered by design)."""
+    cw, lh = cell
+    for hint in scene.get("hints", []):
+        label = str(hint.get("label", ""))
+        if not label:
+            continue
+        row, col = int(hint["row"]), int(hint["col"])
+        x0 = pad + col * cw
+        y0 = chrome_h + pad + row * lh
+        dim = bool(hint.get("dim"))
+        w = len(label) * cw
+        if not dim:
+            draw.rectangle([x0, y0, x0 + w - 1, y0 + lh - 1], fill=LABEL_BG)
+        y_text = y0 + max(0, (lh - font.size) // 2 - 1)
+        draw.text((x0 + 1, y_text), label, font=font, fill=LABEL_FG if not dim else C["dim"])
+
+
 def render_frame(spec: dict, scene: dict, font, cell: tuple[int, int]) -> Image.Image:
     """Draw one frame of the given scene."""
     cw, lh = cell
@@ -140,13 +188,26 @@ def render_frame(spec: dict, scene: dict, font, cell: tuple[int, int]) -> Image.
     draw.text((pad + 60, 6), title, font=font, fill=C["title"])
 
     text_state = scene.get("_text", list(scene.get("lines", [])))
+    draw_hint_boxes(draw, scene, cell, chrome_h, pad)
     for row, line in enumerate(text_state):
+        if line.startswith("\u203a "):
+            # The Quick Select hint bar: one grid row, chrome background,
+            # typed buffer in accent, usage hint dimmed after two spaces.
+            y0 = chrome_h + pad + row * lh
+            draw.rectangle([pad, y0, width - pad, y0 + lh - 1], fill=C["chrome"])
+            head, _, rest = line.partition("  ")
+            draw.text((pad + 2, y0 + max(0, (lh - font.size) // 2 - 1)), head, font=font, fill=C["accent"])
+            if rest:
+                draw.text((pad + 2 + len(head) * cw + 10, y0 + max(0, (lh - font.size) // 2 - 1)), rest, font=font, fill=C["dim"])
+            continue
         colour = C["text"]
         if line.startswith("$ "):
             colour = C["accent"]
         elif line.startswith("# "):
             colour = C["dim"]
         draw.text((pad, chrome_h + pad + row * lh), line, font=font, fill=colour)
+
+    draw_hint_chips(draw, scene, font, cell, chrome_h, pad)
 
     cursor = scene.get("cursor")
     if cursor:

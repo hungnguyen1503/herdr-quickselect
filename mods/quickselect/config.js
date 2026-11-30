@@ -2,16 +2,31 @@
 // belong behind `checking()` guards). Shape in docs/configuration.md.
 
 import { DEFAULT_ALPHABET } from "./match.js";
+import { DEFAULT_INSETS } from "./geometry.js";
 
 export const DEFAULTS = {
   alphabet: DEFAULT_ALPHABET,
-  colors: { labelFg: "#222436", labelBg: "#ffc777", matchFg: "#c8d3f5", matchBg: "#2d3f76" },
+  colors: { labelFg: "#222436", labelBg: "#ffc777", matchBg: "#2d3f76" },
   patterns: { extra: [] },
   resume: { argv: ["omp", "--resume"], pressEnterOnUpper: true },
+  insets: { ...DEFAULT_INSETS },
+  chipFontScale: 0.88,
 };
 
 const str = (v, fb) => (typeof v === "string" && v.length > 0 ? v : fb);
 const bool = (v, fb) => (typeof v === "boolean" ? v : fb);
+
+// Pane-frame insets (window px). Defaults are calibrated against a real
+// screenshot; override per look when a layout frames panes differently.
+function mergeInsets(raw, fb) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const out = { ...fb };
+  for (const k of ["left", "right", "top", "bottom"]) {
+    const v = r[k];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 400) out[k] = v;
+  }
+  return out;
+}
 
 // Merge a raw user object over DEFAULTS, dropping malformed entries.
 export function mergeConfig(raw) {
@@ -24,7 +39,6 @@ export function mergeConfig(raw) {
     colors: {
       labelFg: str(colors.labelFg, DEFAULTS.colors.labelFg),
       labelBg: str(colors.labelBg, DEFAULTS.colors.labelBg),
-      matchFg: str(colors.matchFg, DEFAULTS.colors.matchFg),
       matchBg: str(colors.matchBg, DEFAULTS.colors.matchBg),
     },
     patterns: {
@@ -37,6 +51,11 @@ export function mergeConfig(raw) {
           : DEFAULTS.resume.argv.slice(),
       pressEnterOnUpper: bool(resume.pressEnterOnUpper, DEFAULTS.resume.pressEnterOnUpper),
     },
+    insets: mergeInsets(r.insets, DEFAULTS.insets),
+    chipFontScale: (() => {
+      const v = r.chipFontScale;
+      return typeof v === "number" && Number.isFinite(v) && v >= 0.4 && v <= 2 ? v : DEFAULTS.chipFontScale;
+    })(),
   };
 }
 
