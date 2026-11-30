@@ -14,24 +14,90 @@
         "help: see https://rustc.example/E0308",
         "note: image sha256:1234abcd...5678def0",
         "",
-        "# the terminal screen, before any key is pressed"
+        "# the live terminal - nothing drawn yet"
       ],
-      "hold": 12
+      "hold": 10
     },
     {
       "lines": [
-        "+ quick select -------------------------------------------------+",
-        "| error[E0308]: mismatched types                               |",
-        "|   --> [a]src/parser.cpp:42:7                                 |",
-        "| help: [b]https://rustc.example/E0308                         |",
-        "| note: [c]sha256:1234abcd...5678def0                          |",
-        "|       [d]v1.2.3-rc1                                          |",
-        "| > _  type a label to copy · UPPERCASE pastes                 |",
-        "+--------------------------------------------------------------+",
-        "",
-        "# ctrl-shift-space: every match gets a chip, bottom rows first"
+        "$ cargo build --release",
+        "   Compiling demo v1.2.3-rc1",
+        "error[E0308]: mismatched types",
+        "  --> src/parser.cpp:42:7",
+        "help: see https://rustc.example/E0308",
+        "note: image sha256:1234abcd...5678def0",
+        "# ctrl-shift-space: chips land on the real text, bottom rows first",
+        "›   type a label to copy · UPPERCASE copies and pastes · Esc cancels"
       ],
-      "hold": 12
+      "hints": [
+        {
+          "row": 1,
+          "col": 19,
+          "len": 9,
+          "label": "d"
+        },
+        {
+          "row": 3,
+          "col": 6,
+          "len": 19,
+          "label": "c"
+        },
+        {
+          "row": 4,
+          "col": 10,
+          "len": 27,
+          "label": "b"
+        },
+        {
+          "row": 5,
+          "col": 12,
+          "len": 26,
+          "label": "a"
+        }
+      ],
+      "hold": 14
+    },
+    {
+      "lines": [
+        "$ cargo build --release",
+        "   Compiling demo v1.2.3-rc1",
+        "error[E0308]: mismatched types",
+        "  --> src/parser.cpp:42:7",
+        "help: see https://rustc.example/E0308",
+        "note: image sha256:1234abcd...5678def0",
+        "# B - all caps - copies the URL and pastes it; a lowercase label",
+        "› B  type a label to copy · UPPERCASE copies and pastes · Esc cancels"
+      ],
+      "hints": [
+        {
+          "row": 1,
+          "col": 19,
+          "len": 9,
+          "label": "d",
+          "dim": true
+        },
+        {
+          "row": 3,
+          "col": 6,
+          "len": 19,
+          "label": "c",
+          "dim": true
+        },
+        {
+          "row": 4,
+          "col": 10,
+          "len": 27,
+          "label": "b"
+        },
+        {
+          "row": 5,
+          "col": 12,
+          "len": 26,
+          "label": "a",
+          "dim": true
+        }
+      ],
+      "hold": 14
     },
     {
       "lines": [
@@ -54,10 +120,65 @@
         "$ omp sessions",
         "a1b2c3d4  auth flow   2h ago",
         "e5f6a7b8  parser fix  3d ago",
+        "›   type a label to paste \"omp --resume …\" · UPPERCASE also presses Enter",
+        "",
+        "# ctrl-shift-q: token mode labels every word and number"
+      ],
+      "hints": [
+        {
+          "row": 2,
+          "col": 0,
+          "len": 8,
+          "label": "a"
+        },
+        {
+          "row": 2,
+          "col": 10,
+          "len": 6,
+          "label": "b"
+        },
+        {
+          "row": 2,
+          "col": 17,
+          "len": 3,
+          "label": "c"
+        },
+        {
+          "row": 2,
+          "col": 22,
+          "len": 1,
+          "label": "d"
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "len": 8,
+          "label": "e"
+        },
+        {
+          "row": 1,
+          "col": 10,
+          "len": 4,
+          "label": "f"
+        },
+        {
+          "row": 1,
+          "col": 15,
+          "len": 4,
+          "label": "g"
+        }
+      ],
+      "hold": 14
+    },
+    {
+      "lines": [
+        "$ omp sessions",
+        "a1b2c3d4  auth flow   2h ago",
+        "e5f6a7b8  parser fix  3d ago",
         "$ ",
         "resuming a1b2c3d4 ...",
         "",
-        "# ctrl-shift-q: one label picks the token; UPPERCASE also hits Enter"
+        "# UPPERCASE label: pastes and hits Enter in one go"
       ],
       "hold": 20,
       "type": {

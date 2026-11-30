@@ -29,10 +29,12 @@ entries fall back to their default instead of breaking the mod.
 | `colors.labelFg` | `#222436` | Text colour of the hint chip. |
 | `colors.labelBg` | `#ffc777` | Background colour of the hint chip. |
 | `colors.matchFg` | `#c8d3f5` | Text colour of a highlighted match. |
-| `colors.matchBg` | `#2d3f76` | Background colour of a highlighted match. |
+| `colors.matchBg` | `#2d3f76` | Highlight rectangle behind/around the real glyphs (painted at ~44% alpha, so the terminal text shows through). |
 | `patterns.extra` | `[]` | JavaScript regex source strings, appended to the structured set for `ctrl-shift-space` **and** to the token set for `ctrl-shift-q`. Invalid regex strings are skipped. |
 | `resume.argv` | `["omp", "--resume"]` | Command composed in token mode; each entry is POSIX-quoted if needed, then the picked token is appended. |
 | `resume.pressEnterOnUpper` | `true` | When false, an uppercase resume label still only pastes — Enter is never pressed. |
+| `insets.left` / `right` / `top` / `bottom` | `44.5` / `2.5` / `36.5` / `6.4` | Window px from the tab-content area to the terminal cell grid (pane-frame gap, border, 30 px header, grip zone, terminal padding). Calibrated for the default pane frame at 100% display scaling; adjust per side if chips sit off on a custom layout. |
+| `chipFontScale` | `0.88` | Hint-label text size as a share of the cell height. 1.0 fills the cell; the default matches the calibrated machine's rendered terminal text. |
 
 ## Semantics
 
