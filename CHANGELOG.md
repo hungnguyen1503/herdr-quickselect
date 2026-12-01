@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-01
+
+### Fixed
+
+- CI was red on every push since 1.1.2. The "demo gif matches its spec" step
+  compared the GIF bytes after re-rendering, but the committed GIF uses
+  Consolas and CI's runner uses another font, so the bytes never match. The
+  step now runs `scripts/check_demo_gif.py` on both OSes: it renders to a temp
+  file and checks exit 0, pixel dimensions, frame count, and that the committed
+  GIF is at most 900 KB. The committed GIF is not regenerated.
+- Demo cell geometry is pinned to the font size, not the installed font's
+  advance, so the render's dimensions no longer depend on the platform font.
+  The Windows output is byte-identical to the committed GIF.
+
 ## [1.1.4] - 2026-12-01
 
 ### Fixed

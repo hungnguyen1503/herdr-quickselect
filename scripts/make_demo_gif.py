@@ -114,9 +114,14 @@ def validate_spec(spec: dict) -> list[str]:
     return errors
 
 
-def cell_metrics(font: ImageFont.FreeTypeFont) -> tuple[int, int]:
-    """Return (cell width, line height) for a monospace font."""
-    return int(round(font.getlength("M"))), int(round(font.size * 1.45))
+def cell_metrics(size: int) -> tuple[int, int]:
+    """Return (cell width, line height) for a monospace cell of `size` px.
+
+    Derived from fixed em ratios, not from the installed font's advance, so the
+    frame geometry is the same on every platform; only glyph shapes vary.
+    0.55 em is consola's advance, the font the committed GIF was rendered with.
+    """
+    return int(round(size * 0.55)), int(round(size * 1.45))
 
 
 def mix(c1: str, c2: str, t: float) -> str:
@@ -221,8 +226,9 @@ def render_frame(spec: dict, scene: dict, font, cell: tuple[int, int]) -> Image.
 
 def build_gif(spec: dict, out: Path) -> int:
     """Render every scene into frames and write the GIF; return frame count."""
-    font = load_font(int(spec.get("fontPx", 15)))
-    cell = cell_metrics(font)
+    font_px = int(spec.get("fontPx", 15))
+    font = load_font(font_px)
+    cell = cell_metrics(font_px)
     frames: list[Image.Image] = []
     durations: list[int] = []
     step = int(spec.get("stepMs", 150))

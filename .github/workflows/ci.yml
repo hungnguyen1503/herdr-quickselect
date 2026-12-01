@@ -21,10 +21,6 @@ jobs:
         run: npm test
         shell: bash
       - name: demo gif matches its spec
-        if: runner.os == 'linux'
         run: |
           pip install pillow
-          python scripts/make_demo_gif.py \
-            --spec docs/demo/quickselect.demo.json \
-            --out docs/demo/quickselect.gif
-          git diff --exit-code docs/demo/quickselect.gif
+          python scripts/check_demo_gif.py

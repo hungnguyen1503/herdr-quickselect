@@ -1,8 +1,9 @@
 {
   "private": true,
+  "version": "1.1.5",
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "check": "herdr-app check mods/quickselect"
+    "check": "python scripts/check_demo_gif.py && herdr-app check mods/quickselect"
   }
 }
