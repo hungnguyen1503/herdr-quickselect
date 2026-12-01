@@ -12,6 +12,7 @@ import {
   gridRect,
   cellRect,
   chipRect,
+  solvePitch,
 } from "../mods/quickselect/geometry.js";
 
 // The Customized layout on this machine, reduced to what the math reads:
@@ -56,8 +57,8 @@ const TREE = {
 const VP_DEVICE = { width: 1840, height: 1080 };
 const ZOOM = 1.1;
 const VP_DESIGN = { width: VP_DEVICE.width / ZOOM, height: VP_DEVICE.height / ZOOM };
-const FONT = { font_size: 13.7273, terminal_line_height: 1, terminal_cell_width: 1, terminal_padding: [14, 12] };
-const FONT_NOPAD = { font_size: 13.7273, terminal_line_height: 1, terminal_cell_width: 1 };
+const FONT = { font_size: 13.7273, zoom: ZOOM, terminal_line_height: 1, terminal_cell_width: 1, terminal_padding: [14, 12] };
+const FONT_NOPAD = { font_size: 13.7273, zoom: ZOOM, terminal_line_height: 1, terminal_cell_width: 1 };
 
 const gridTree = () => {
   // tabs lives inside the main column: findNode walks, mainRect reads it.
@@ -129,12 +130,13 @@ test("panel shown on the right subtracts from main", () => {
   assert.ok(Math.abs(m.w - (VP_DESIGN.width - 439 - 8 - 368 - 8)) < 1e-9);
 });
 
-test("gridRect: cell size comes from the FONT, not from avail/cols", () => {
+test("gridRect: pitch is the integer device px the terminal lays out", () => {
   const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54, DEFAULT_INSETS, DEFAULT_CELL_RATIOS);
   assert.ok(g, "live inputs must produce a grid");
-  // device pitch measured 9.0 -> design 8.18; row 17.0 -> 15.455
-  assert.ok(Math.abs(g.cellW - 13.7273 * 0.596) < 1e-6);
-  assert.ok(Math.abs(g.cellH - 13.7273 * 1.126) < 1e-6);
+  // 146 cols and 54 rows across this span pin 9 and 17 device px exactly.
+  assert.deepEqual(g.pitchDevice, { w: 9, h: 17 });
+  assert.ok(Math.abs(g.cellW * ZOOM - 9) < 1e-9);
+  assert.ok(Math.abs(g.cellH * ZOOM - 17) < 1e-9);
   // origin: sidebar 430 + divider 1 + pad 8 + left inset 0 + padding h 14 (index 0); tabs 34 + 8 + top 35.4 + padding v 12 (index 1)
   assert.ok(Math.abs(g.x - 453) < 0.5);
   assert.ok(Math.abs(g.y - 94.4) < 0.3, "y0 design must be 94.4 (35.4 + padding index 1 = 12), got " + g.y);
@@ -164,26 +166,27 @@ test("gridRect: stale or missing viewport fails instead of drawing at the gutter
   assert.equal(gridRect(gridTree(), VP_DESIGN, FONT, 0, 54), null);
 });
 
-test("window grows, rewrapped terminal: cells and origin must not drift", () => {
-  // Wider window (2560 device) rewrapped to 180 cols. v1 recomputed cell
-  // width as avail/cols, so chips drifted; with font metrics they must not.
+test("window grows, rewrapped terminal: pitch and origin must not drift", () => {
+  // Wider window (2560 device) at the same font: 226 cols x 9 device px fill it.
   const vp2 = { width: 2560 / ZOOM, height: VP_DEVICE.height / ZOOM };
   const g146 = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54);
-  const g180 = gridRect(gridTree(), vp2, FONT, 180, 54);
-  assert.ok(g180, "180 cols fit a 2560px window");
-  assert.equal(g146.cellW, g180.cellW);
-  assert.ok(Math.abs(g146.x - g180.x) < 1e-9);
-  // col 175 device x must equal origin + 175 x the 9.0 device pitch, +-half cell
-  const devX = g180.x * ZOOM + cellRect(g180, 0, 175).left * ZOOM;
-  assert.ok(Math.abs(devX - (g180.x * ZOOM + 175 * 9.0)) <= 4.5, "devX " + devX);
+  const g226 = gridRect(gridTree(), vp2, FONT, 226, 54);
+  assert.ok(g226, "226 cols fit a 2560px window");
+  assert.equal(g146.pitchDevice.w, g226.pitchDevice.w);
+  assert.ok(Math.abs(g146.x - g226.x) < 1e-9);
+  // col 225 device x is exactly origin + 225 x 9 device px: no accumulated error.
+  const devX = g226.x * ZOOM + cellRect(g226, 0, 225).left * ZOOM;
+  assert.ok(Math.abs(devX - (g226.x * ZOOM + 225 * 9)) < 1e-9, "devX " + devX);
 });
 
-test("gridRect: line-height and cell-width multipliers scale the cells", () => {
-  const g = gridRect(gridTree(), VP_DESIGN, { ...FONT, terminal_line_height: 1.5, terminal_cell_width: 1.1 }, 120, 30);
+test("gridRect: reported cols override the font-ratio estimate", () => {
+  // terminal_cell_width 1.1 predicts a 9.9 px pitch, but 146 cols across this
+  // span means 9 px: the measured bracket wins over the multiplier.
+  const g = gridRect(gridTree(), VP_DESIGN, { ...FONT, terminal_cell_width: 1.1 }, 146, 54);
   assert.ok(g);
-  assert.ok(Math.abs(g.cellH / FONT.font_size / 1.126 - 1.5) < 1e-6);
-  assert.ok(Math.abs(g.cellW / FONT.font_size / 0.596 - 1.1) < 1e-6);
+  assert.equal(g.pitchDevice.w, 9);
 });
+
 
 test("cellRect is overlay-local and clamps to the grid", () => {
   const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54);
@@ -227,3 +230,19 @@ test("gridRect: absent terminal_padding adds nothing; malformed padding fails lo
   assert.equal(gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: "12" }, 146, 54), null);
   assert.equal(gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: [1] }, 146, 54), null);
 });
+
+test("solvePitch: zoom 1.0 / 1.1 / 1.2 spans pin one integer device pitch", () => {
+  // Each span is what the terminal lays out: n cells of pitch p plus a
+  // remainder e < p. The solver must recover p, whatever the ratio seed says.
+  assert.equal(solvePitch(1000, 125, 8.1815), 8); // zoom 1.0, pitch 8, e 0
+  assert.equal(solvePitch(1317, 146, 8.9996), 9); // zoom 1.1, pitch 9, e 3
+  assert.equal(solvePitch(1205, 120, 9.8161), 10); // zoom 1.2, pitch 10, e 5
+  assert.equal(solvePitch(1205, 120, 9.4), 10, "a wrong seed cannot move the pinned pitch");
+});
+
+test("solvePitch: no integer fits the span -> fail loud, never a guessed pitch", () => {
+  assert.equal(solvePitch(1300, 146, 9), null, "146 x 9 = 1314 does not fit 1300");
+  assert.equal(solvePitch(1000, 0, 9), null);
+  assert.equal(solvePitch(0, 10, 9), null);
+});
+

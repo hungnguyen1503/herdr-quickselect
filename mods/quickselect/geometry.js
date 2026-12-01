@@ -8,15 +8,14 @@
 // So: convert the viewport to design px once, do all math in design px, and
 // multiply by zoom ONLY at the openOverlay `at`/`width`/`height` call.
 //
-// Cell size is NOT gridWidth/cols: the terminal pads its block, so
-// gridWidth/cols absorbs up to a whole cell of slack and the chips drift
-// right as the columns grow (the v1.1.0 gutter bug). Herdr fits N columns of
-// a fixed font advance into the block; the advance is font_size x ratio at
-// zoom 1. Ratios default to the bundled Caskaydia Cove Nerd Font measured off
-// `herdr-app shot` (col pitch 9.0 device / 1.1 zoom / 13.727 font = 0.596;
-// row pitch 17.0 device = 0.6 x 15.455... measured cellH 15.455 design /
-// font_size 13.727 = 1.126). Other mono fonts: tune `cellWidthRatio` /
-// `cellHeightRatio` in quickselect.json (docs/configuration.md).
+// Cell pitch is DERIVED, not fitted. The terminal lays cells out on integer
+// device px: it fits `cols` cells of pitch p into the content span, so
+// floor(span / p) == cols pins p (solvePitch). The font ratios
+// (`cellWidthRatio` / `cellHeightRatio`, default Caskaydia Cove Nerd Font
+// 0.596 / 1.126) only seed the solver; a fitted float pitch drifted with the
+// column index at every zoom other than the one it was fitted at.
+// Other mono fonts: the solver still pins the pitch from cols; the ratio is
+// used only when the bracket is empty (docs/configuration.md).
 //
 // Everything is pure (plain objects in, numbers out) for unit tests; live
 // reads happen in main.js. Returns null whenever an input is missing,
@@ -148,17 +147,38 @@ export function mainRect(layoutObj, viewport) {
   return { x, y, w, h };
 }
 
+// Integer device-pixel pitch that the terminal lays cells out on. The terminal
+// fits `n` cells of pitch p into a span of S device px, so the pitch is pinned
+// by floor(S / p) == n, i.e. S/(n+1) < p <= S/n. The lattice is integer, so
+// the solver returns an integer; the caller converts it to design px AFTER
+// rounding, which keeps cell k at exactly k x p device px (no drift with k).
+// Returns null when the ratio estimate cannot be made to fit `n` cells.
+export function solvePitch(spanDevice, n, ratioDevice) {
+  if (!(spanDevice > 0) || !(ratioDevice > 0) || n < 1) return null;
+  const lo = Math.floor(spanDevice / (n + 1)) + 1;
+  const hi = Math.floor(spanDevice / n);
+  if (lo <= hi) return Math.min(hi, Math.max(lo, Math.round(ratioDevice)));
+  // No integer in the bracket: the span estimate is off. Use the ratio pitch
+  // only if it still fits n cells; otherwise fail loud.
+  const p = Math.round(ratioDevice);
+  return p >= 1 && p * n <= spanDevice ? p : null;
+}
+
 // The terminal cell grid inside the pane frame, DESIGN px, plus its cell size.
 //   layoutObj  effective layout tree (design px)
 //   viewportD  window viewport converted to design px (x / zoom)
-//   font       settings(): { font_size, terminal_line_height, terminal_cell_width }
+//   font       settings(): { font_size, zoom, terminal_line_height,
+//              terminal_cell_width, terminal_padding }
 //   cols/rows  from `hc get <terminal> --json`
 //   insets     user/config pane-frame offsets (design px)
 //   ratios     { width, height } font metrics ratios (see header)
-// Returns null when any input is missing/stale/inconsistent (fail loud).
+// Cell pitch is solved in integer device px from the content span and
+// cols/rows (solvePitch); the ratio only seeds the solver. Returns null when
+// any input is missing/stale/inconsistent (fail loud).
 export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAULT_INSETS, ratios = DEFAULT_CELL_RATIOS) {
   const c = Math.floor(num(cols) ?? 0);
   const r = Math.floor(num(rows) ?? 0);
+  const zoom = num(font && font.zoom);
   const fontSize = num(font && font.font_size);
   const lhMul = num(font && font.terminal_line_height) ?? 1;
   const cwMul = num(font && font.terminal_cell_width) ?? 1;
@@ -166,10 +186,7 @@ export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAUL
   const rh = num(ratios && ratios.height);
   const main = mainRect(layoutObj, viewportD);
   if (!main || c < 1 || r < 1) return null;
-  if (fontSize === null || fontSize <= 0 || rw === null || rh === null || rw <= 0 || rh <= 0) return null;
-  const cellW = fontSize * rw * cwMul;
-  const cellH = fontSize * rh * lhMul;
-  if (!(cellW > 0.5 && cellH > 0.5)) return null;
+  if (zoom === null || zoom <= 0 || fontSize === null || fontSize <= 0 || rw === null || rh === null || rw <= 0 || rh <= 0) return null;
   const ins = insets && typeof insets === "object" ? insets : {};
   const left = num(ins.left) ?? DEFAULT_INSETS.left;
   const top = num(ins.top) ?? DEFAULT_INSETS.top;
@@ -180,17 +197,24 @@ export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAUL
   if (!pad) return null;
   const x = main.x + left + pad.h;
   const y = main.y + top + pad.v;
+  // Content span in device px: the main block minus the frame chrome and the
+  // terminal padding on both sides (the terminal insets its text by padding
+  // per side). Measured: 146 cols x 9 device px fits this span at zoom 1.1.
+  const spanW = (main.w - left - 2 * pad.h) * zoom;
+  const spanH = (main.h - top - bottom - 2 * pad.v) * zoom;
+  const pitchW = solvePitch(spanW, c, fontSize * rw * cwMul * zoom);
+  const pitchH = solvePitch(spanH, r, fontSize * rh * lhMul * zoom);
+  if (pitchW === null || pitchH === null) return null;
+  const cellW = pitchW / zoom;
+  const cellH = pitchH / zoom;
   const gw = c * cellW;
   const gh = r * cellH;
-
   // Staleness guard: the grid must sit inside the main block minus its
-  // far-edge slack. If it does not, the viewport/layout/font no longer
-  // describe this window — the classic source of gutter-collapsed chips.
-  // The terminal can leave up to one cell of unused width and one of height.
+  // far-edge slack, or the viewport/layout/font no longer describe this
+  // window (the source of gutter-collapsed chips). Fail loud instead.
   if (x + gw > main.x + main.w - right + cellW + 0.5) return null;
   if (y + gh > main.y + main.h - bottom + cellH + 0.5) return null;
-
-  return { x, y, w: gw, h: gh, cols: c, rows: r, cellW, cellH, origin: { x: main.x, y: main.y } };
+  return { x, y, w: gw, h: gh, cols: c, rows: r, cellW, cellH, pitchDevice: { w: pitchW, h: pitchH }, origin: { x: main.x, y: main.y } };
 }
 
 // Cell rectangle in overlay-local DESIGN pixels (the overlay sits exactly on

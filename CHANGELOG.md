@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-01
+
+### Fixed
+
+- Chips drifted right by a growing amount per column after a zoom or font
+  change (zoom 1.2: up to 28 device px by column 150). The cell pitch was a
+  float fitted at one zoom; the terminal lays cells on integer device px. The
+  pitch is now derived at open time: the one integer device-px pitch with
+  `floor(span / pitch) == cols` (rows likewise) via `solvePitch`, converted to
+  design px after rounding. No integer fit → Quick Select refuses instead of
+  drawing at a guess.
+- The viewport is re-read when the overlay opens, not taken from the mouse-move
+  cache, so a zoom change between events cannot feed stale geometry.
+
 ## [1.1.5] - 2026-12-01
 
 ### Fixed

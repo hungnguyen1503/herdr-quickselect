@@ -97,8 +97,11 @@ patterns (lines 328-425):
 - `mods/quickselect/screen.js` — `hc read --json` parser.
 - `mods/quickselect/geometry.js` — pane cell grid in DESIGN px (device px ÷
   zoom; spike 5 documents the three spaces): `mainRect` (layout-tree
-  arithmetic), `gridRect` (origin = main + calibrated insets, cell size from
-  the FONT metrics, staleness guard), `cellRect` (cell → overlay-local px,
+  arithmetic), `gridRect` (origin = main + calibrated insets; cell pitch
+  DERIVED by `solvePitch`: the one integer device-px pitch with
+  `floor(span / pitch) == cols` (rows likewise), span = main block minus
+  insets and terminal padding on both sides, converted to design px only
+  after rounding; fail loud when no integer fits; staleness guard), `cellRect` (cell → overlay-local px,
   clamped), `mergeState` (re-apply the app's persisted click-state sizes).
 - `mods/quickselect/resume.js` — POSIX-quoted resume command builder.
 - `mods/quickselect/config.js` — defaults + type-checked merge.

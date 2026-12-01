@@ -224,7 +224,7 @@ export default class QuickSelect extends View {
     // layout tree and the overlay's own drawing space are DESIGN px; the only
     // bridge is settings().zoom. Missing/stale input -> gridRect returns null
     // and we fail loud — never draw at a guessed rectangle.
-    const viewport = this.vp; // device px or null
+    const viewport = readViewport("open"); // fresh at open: a cached vp can predate a zoom change
     const st = settings() ?? {};
     const zoom = typeof st.zoom === "number" && st.zoom > 0 ? st.zoom : null;
     const viewportD = viewport && zoom ? { width: viewport.width / zoom, height: viewport.height / zoom } : null;
