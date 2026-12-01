@@ -28,6 +28,7 @@ test("pane id p[0-9a-f]{16,} matches", () => {
 test("near-misses file.c and 1.2.3 match no HERDR pattern", () => {
   assert.deepEqual(matchRow("file.c", HERDR), []);
   assert.deepEqual(matchRow("1.2.3", HERDR), []);
+  assert.deepEqual(matchRow("1.2.3-rc1", HERDR), []);
 });
 
 test("a unix path is never split into a worker match", () => {

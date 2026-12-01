@@ -25,7 +25,7 @@ export function stripAnsi(text) {
 // HERDR worker, run, terminal and pane ids. Listed last in STRUCTURED so the
 // url/path patterns win equal spans; resume mode drops them (matchesForMode).
 export const HERDR = [
-  ["herdr-worker", /(?<![\w.-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:[A-Za-z0-9_]*-[A-Za-z0-9_-]*|[A-Za-z0-9_]{3,})(?![\w-]|\.[\w-])/],
+  ["herdr-worker", /(?<![\w.-])[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.(?:[A-Za-z0-9_]*-[A-Za-z0-9_-]*|[A-Za-z0-9_]{3,})(?![\w-]|\.[\w-])/],
   ["herdr-run", /\b[A-Za-z0-9][A-Za-z0-9_-]*-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z\b/],
   ["herdr-terminal", /(?<![\w-])t(?=[a-z0-9]*[0-9])[a-z0-9]{3,}(?![\w-])/],
   ["herdr-pane", /(?<![\w-])p[0-9a-f]{16,}(?![\w-])/],
