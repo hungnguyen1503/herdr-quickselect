@@ -11,6 +11,8 @@ import {
   TOKENS,
   DEFAULT_ALPHABET,
   stripAnsi,
+  charCellWidth,
+  rowColumnMap,
   matchRow,
   findMatches,
   uniqueTargets,
@@ -281,4 +283,131 @@ test("fixture: token mode finds the omp session id and labels it", () => {
   const hit = labeled.find((l) => l.text === "a1b2c3d4");
   assert.ok(hit);
   assert.equal(buildResume(["omp", "--resume"], hit.text), "omp --resume a1b2c3d4");
+});
+
+// ---------- Unicode cell width & terminal column mapping ----------
+
+test("charCellWidth classifies control, combining/format, PUA, wide East Asian, and emoji", () => {
+  // Control chars and invalid codepoints -> 0
+  for (const cp of [0x00, 0x09, 0x0a, 0x1f, 0x7f, 0x9f, -1, 0x110000, 0xd800, 0xdfff]) {
+    assert.equal(charCellWidth(cp), 0, "expected 0 for 0x" + cp.toString(16));
+  }
+  // Printable ASCII -> 1
+  for (const cp of [0x20, 0x41, 0x7e]) {
+    assert.equal(charCellWidth(cp), 1);
+  }
+  // Zero-width format, combining marks across scripts, Hangul Jamo medial/final, variation selectors, tags
+  for (const cp of [
+    0x00ad, 0x0301, 0x0483, 0x0591, 0x061c, 0x064b, 0x094d, 0x1160, 0x180b,
+    0x1ab0, 0x1dc0, 0x200b, 0x200d, 0x202a, 0x2060, 0x20e3, 0x302a, 0x3099,
+    0xd7b0, 0xfe0e, 0xfe0f, 0xfe20, 0xfeff, 0xfff9, 0x11001, 0x1d167,
+    0xe0001, 0xe0067, 0xe0100,
+  ]) {
+    assert.equal(charCellWidth(cp), 0, "expected 0 for 0x" + cp.toString(16));
+  }
+  // Nerd Font BMP & Supplementary PUA-A/B -> always 1
+  for (const cp of [0xe000, 0xe70f, 0xf115, 0xf126, 0xf8ff, 0xf0000, 0xf0d57, 0xf0aa3, 0xf0068, 0xffffd, 0x100000, 0x10fffd]) {
+    assert.equal(charCellWidth(cp), 1, "expected 1 for PUA 0x" + cp.toString(16));
+  }
+  // Narrow text-presentation symbol -> 1
+  assert.equal(charCellWidth(0x26a0), 1);
+  // Wide East Asian & BMP/SMP Emoji -> 2
+  for (const cp of [
+    0x1100, 0x2329, 0x3042, 0x4e2d, 0xac00, 0xf900, 0xff21, 0x20000,
+    0x231a, 0x26a1, 0x2705, 0x2b50, 0x3030, 0x3297,
+    0x1f004, 0x1f0cf, 0x1f18e, 0x1f191, 0x1f200, 0x1f469, 0x1f4bb, 0x1f680, 0x1f9e0, 0x1fa84,
+  ]) {
+    assert.equal(charCellWidth(cp), 2, "expected 2 for 0x" + cp.toString(16));
+  }
+});
+
+test("rowColumnMap handles surrogate pairs, combining marks, VS15/VS16, skin tones, flags, ZWJ, keycaps", () => {
+  assert.deepEqual(rowColumnMap(""), [0]);
+  // Surrogate pairs map both UTF-16 units to cluster start and end to col + width
+  assert.deepEqual(rowColumnMap("a\u{F0D57}b"), [0, 1, 1, 2, 3]);
+  assert.deepEqual(rowColumnMap("a\u{1F680}b"), [0, 1, 1, 3, 4]);
+  // Combining marks
+  assert.deepEqual(rowColumnMap("cafe\u0301 x"), [0, 1, 2, 3, 4, 4, 5, 6]);
+  assert.deepEqual(rowColumnMap("か\u3099 x"), [0, 2, 2, 3, 4]);
+  // VS16 upgrades non-PUA narrow base to 2, never PUA
+  assert.deepEqual(rowColumnMap("⚠\uFE0F x"), [0, 0, 2, 3, 4]);
+  assert.deepEqual(rowColumnMap("\uF115\uFE0F x"), [0, 0, 1, 2, 3]);
+  // VS15 downgrades emoji base to 1, leaves CJK wide
+  assert.deepEqual(rowColumnMap("⚡\uFE0E x"), [0, 0, 1, 2, 3]);
+  assert.deepEqual(rowColumnMap("中\uFE0E x"), [0, 0, 2, 3, 4]);
+  // Skin tone modifier adds 0 extra width after emoji base
+  assert.deepEqual(rowColumnMap("👍🏽 x"), [0, 0, 0, 0, 2, 3, 4]);
+  assert.deepEqual(rowColumnMap("✌🏽 x"), [0, 0, 0, 2, 3, 4]);
+  // Regional indicator pairs into 2-cell flags
+  assert.deepEqual(rowColumnMap("🇺🇸 x"), [0, 0, 0, 0, 2, 3, 4]);
+  assert.deepEqual(rowColumnMap("🇺🇸🇬🇧"), [0, 0, 0, 0, 2, 2, 2, 2, 4]);
+  // ZWJ sequences stay width 2
+  assert.deepEqual(rowColumnMap("👩‍💻 x"), [0, 0, 0, 0, 0, 2, 3, 4]);
+  assert.deepEqual(rowColumnMap("🏃‍♂️ x"), [0, 0, 0, 0, 0, 2, 3, 4]);
+  assert.deepEqual(rowColumnMap("👨‍👩‍👧‍👦 x"), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 4]);
+  // Keycaps: [0-9#*] + U+FE0F? + U+20E3 -> width 2
+  assert.deepEqual(rowColumnMap("1\uFE0F\u20E3 x"), [0, 0, 0, 2, 3, 4]);
+  assert.deepEqual(rowColumnMap("#\u20E3 x"), [0, 0, 2, 3, 4]);
+  assert.deepEqual(rowColumnMap("*\uFE0F\u20E3 x"), [0, 0, 0, 2, 3, 4]);
+});
+
+test("matchRow maps Nerd Font status line matches to display columns (BMP + non-BMP PUA)", () => {
+  const status = " \u{F0D57} · \u{F0AA3} Claude-Sonnet-5.5 · \uF115 /FSP/bunny-chief-of-staff · \uF126 master · \uE70F 39.8%/300K \u{F0068} · $0.00";
+  const structured = matchRow(status, [...STRUCTURED, ["price", /\$\d+\.\d{2}/]]);
+  assert.deepEqual(structured, [
+    { pattern: "unix-path", start: 29, len: 25, text: "/FSP/bunny-chief-of-staff" },
+    { pattern: "unix-path", start: 75, len: 5, text: "/300K" },
+    { pattern: "price", start: 85, len: 5, text: "$0.00" },
+  ]);
+
+  const tokens = matchRow(status, TOKENS);
+  const claude = tokens.find((m) => m.text === "Claude-Sonnet-5.5");
+  const master = tokens.find((m) => m.text === "master");
+  assert.deepEqual(claude, { pattern: "ident", start: 7, len: 17, text: "Claude-Sonnet-5.5" });
+  assert.deepEqual(master, { pattern: "ident", start: 59, len: 6, text: "master" });
+});
+
+test("matchRow handles wide BMP chars before and inside matches", () => {
+  const cjkPath = ["cjk-path", /\/[\u3041-\u30FF\u4E00-\u9FFF\uAC00-\uD7A3\uFF01-\uFF60A-Za-z0-9._/-]+/];
+  const row = "⚡ ✅ 中文 日本語 한글 Ａ /中文/日本語/한글/Ａ/file.ts ok";
+  // Prefix columns: "⚡ "(3) + "✅ "(3) + "中文 "(5) + "日本語 "(7) + "한글 "(5) + "Ａ "(3) = 26
+  // Inside match: "/"(1) + "中文"(4) + "/"(1) + "日本語"(6) + "/"(1) + "한글"(4) + "/"(1) + "Ａ"(2) + "/file.ts"(8) = 28
+  const m = matchRow(row, [cjkPath, ...STRUCTURED]);
+  assert.deepEqual(m, [
+    { pattern: "cjk-path", start: 26, len: 28, text: "/中文/日本語/한글/Ａ/file.ts" },
+  ]);
+
+  // Wide BMP chars before a standard ASCII match
+  const m2 = matchRow("中文 ✅ ⚡ 203.0.113.7:8080 end", STRUCTURED);
+  assert.deepEqual(m2, [
+    { pattern: "ipv4", start: 11, len: 16, text: "203.0.113.7:8080" },
+  ]);
+});
+
+test("matchRow handles combining marks, VS16, VS15, ZWJ emoji, and flags before matches", () => {
+  // cafe\u0301 is 4 display columns ("cafe" + combining acute)
+  assert.deepEqual(matchRow("cafe\u0301 /srv/app.js", STRUCTURED), [
+    { pattern: "unix-path", start: 5, len: 11, text: "/srv/app.js" },
+  ]);
+  // TOKENS matches "cafe" with len 4 (not 3)
+  assert.deepEqual(matchRow("cafe\u0301 ok", TOKENS), [
+    { pattern: "ident", start: 0, len: 4, text: "cafe" },
+    { pattern: "ident", start: 5, len: 2, text: "ok" },
+  ]);
+  // VS16 (⚠\uFE0F = 2 cols)
+  assert.deepEqual(matchRow("⚠\uFE0F /var/log/err", STRUCTURED), [
+    { pattern: "unix-path", start: 3, len: 12, text: "/var/log/err" },
+  ]);
+  // VS15 (⚡\uFE0E = 1 col)
+  assert.deepEqual(matchRow("⚡\uFE0E /var/log/err", STRUCTURED), [
+    { pattern: "unix-path", start: 2, len: 12, text: "/var/log/err" },
+  ]);
+  // ZWJ emoji (👩‍💻 = 2 cols)
+  assert.deepEqual(matchRow("👩‍💻 /home/dev/repo", STRUCTURED), [
+    { pattern: "unix-path", start: 3, len: 14, text: "/home/dev/repo" },
+  ]);
+  // Flag (🇺🇸 = 2 cols)
+  assert.deepEqual(matchRow("🇺🇸 https://example.com/us", STRUCTURED), [
+    { pattern: "url", start: 3, len: 22, text: "https://example.com/us" },
+  ]);
 });

@@ -21,9 +21,9 @@ const bool = (v, fb) => (typeof v === "boolean" ? v : fb);
 // Pane-frame insets (DESIGN px — see geometry.js / docs/design.md spike 5).
 // Defaults are calibrated against a live `herdr-app shot`; override per look
 // when a layout frames panes differently.
-function mergeInsets(raw, fb) {
+function extractInsetOverrides(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
-  const out = { ...fb };
+  const out = {};
   for (const k of ["left", "right", "top", "bottom"]) {
     const v = r[k];
     if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 400) out[k] = v;
@@ -37,6 +37,7 @@ export function mergeConfig(raw) {
   const colors = r.colors && typeof r.colors === "object" ? r.colors : {};
   const patterns = r.patterns && typeof r.patterns === "object" ? r.patterns : {};
   const resume = r.resume && typeof r.resume === "object" ? r.resume : {};
+  const insetsOverrides = extractInsetOverrides(r.insets);
   return {
     alphabet: str(r.alphabet, DEFAULTS.alphabet),
     colors: {
@@ -55,7 +56,8 @@ export function mergeConfig(raw) {
           : DEFAULTS.resume.argv.slice(),
       pressEnterOnUpper: bool(resume.pressEnterOnUpper, DEFAULTS.resume.pressEnterOnUpper),
     },
-    insets: mergeInsets(r.insets, DEFAULTS.insets),
+    insets: { ...DEFAULTS.insets, ...insetsOverrides },
+    insetsOverrides,
     cellRatios: {
       width: (() => {
         const v = r.cellWidthRatio;

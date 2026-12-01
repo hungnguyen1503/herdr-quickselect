@@ -6,7 +6,8 @@
 //     overlay are DESIGN px ("write sizes as designed at zoom 1").
 //   * the only bridge is `settings().zoom` (device = design x zoom).
 // So: convert the viewport to design px once, do all math in design px, and
-// multiply by zoom ONLY at the openOverlay `at`/`width`/`height` call.
+// multiply by zoom ONLY at the openOverlay `at` call (`width`/`height` and
+// the overlay's own content stay in design px).
 //
 // Cell pitch is DERIVED, not fitted. The terminal lays cells out on integer
 // device px: it fits `cols` cells of pitch p into the content span, so
@@ -97,54 +98,165 @@ export function mergeState(tree, nodes) {
   return apply(tree);
 }
 
-// The `main` content rect in DESIGN px: sidebar + root divider + work-body
-// padding on the left, tabs above, status below, panel beside when shown.
+const isActiveTabBlock = (n) => Boolean(n && typeof n === "object" && n.type === "block" && n.content && n.content.tab === "active");
+
+const visibleChildren = (node) => (Array.isArray(node.children) ? node.children.filter((c) => c && typeof c === "object" && !c.hidden) : []);
+
+function stackCandidates(node, visible) {
+  const activeId = typeof node.active === "string" ? node.active : null;
+  return activeId ? visible.filter((c) => c.id === activeId) : visible;
+}
+
+// Compute child rects inside `inner` for a row/column container.
+// Skipped (`hidden: true`) children are excluded from `visible` before calling.
+function layoutChildren(container, inner, visible) {
+  const isRow = container.type === "row";
+  const totalMain = isRow ? inner.w : inner.h;
+  const gap = Math.max(0, num(container.gap) ?? 0);
+  const divW = Math.max(0, num(container.divider && container.divider.width) ?? 0);
+  const sep = gap + divW;
+  const sepTotal = visible.length > 1 ? sep * (visible.length - 1) : 0;
+
+  let fixedTotal = 0;
+  let weightTotal = 0;
+  const specs = visible.map((child) => {
+    const px = nodePx(child);
+    if (px !== null) {
+      const clamped = Math.max(0, px);
+      fixedTotal += clamped;
+      return { child, fixed: true, px: clamped };
+    }
+    const w = Math.max(0, num(child.size && child.size.weight) ?? 1);
+    weightTotal += w;
+    return { child, fixed: false, weight: w };
+  });
+
+  const rem = Math.max(0, totalMain - fixedTotal - sepTotal);
+  let cursor = isRow ? inner.x : inner.y;
+  return specs.map((s) => {
+    const span = s.fixed ? s.px : weightTotal > 0 ? rem * (s.weight / weightTotal) : 0;
+    const rect = isRow
+      ? { x: cursor, y: inner.y, w: span, h: inner.h }
+      : { x: inner.x, y: cursor, w: inner.w, h: span };
+    cursor += span + sep;
+    return { child: s.child, rect };
+  });
+}
+
+function walkForRect(node, rect, matchFn, depth = 0) {
+  if (!node || typeof node !== "object" || node.hidden || depth > 64) return null;
+  if (rect.w <= 0 || rect.h <= 0) return null;
+  if (matchFn(node)) {
+    const visible = visibleChildren(node);
+    if (visible.length > 0 && (node.type === "row" || node.type === "column" || node.type === "stack")) {
+      const [padV, padH] = paddingOf(node);
+      const inner = { x: rect.x + padH, y: rect.y + padV, w: rect.w - 2 * padH, h: rect.h - 2 * padV };
+      if (inner.w <= 0 || inner.h <= 0) return null;
+      if (node.type === "stack") {
+        for (const c of stackCandidates(node, visible)) {
+          const sub = walkForRect(c, inner, isActiveTabBlock, depth + 1);
+          if (sub) return sub;
+        }
+        return inner;
+      }
+      const laid = layoutChildren(node, inner, visible);
+      for (const { child, rect: cr } of laid) {
+        const sub = walkForRect(child, cr, isActiveTabBlock, depth + 1);
+        if (sub) return sub;
+      }
+      // Support container `main` with fixed-only children (e.g. TREE where `tabs` sits inside `main`).
+      if (visible.every((c) => nodePx(c) !== null)) {
+        const isRow = node.type === "row";
+        const gap = Math.max(0, num(node.gap) ?? 0);
+        const divW = Math.max(0, num(node.divider && node.divider.width) ?? 0);
+        const sep = gap + divW;
+        const used = laid.reduce((acc, item) => acc + (isRow ? item.rect.w : item.rect.h), 0) + sep * visible.length;
+        return isRow
+          ? { x: inner.x + used, y: inner.y, w: inner.w - used, h: inner.h }
+          : { x: inner.x, y: inner.y + used, w: inner.w, h: inner.h - used };
+      }
+    }
+    return rect;
+  }
+
+  const visible = visibleChildren(node);
+  if (visible.length === 0) return null;
+  const [padV, padH] = paddingOf(node);
+  const inner = { x: rect.x + padH, y: rect.y + padV, w: rect.w - 2 * padH, h: rect.h - 2 * padV };
+  if (inner.w <= 0 || inner.h <= 0) return null;
+
+  if (node.type === "stack") {
+    for (const c of stackCandidates(node, visible)) {
+      const hit = walkForRect(c, inner, matchFn, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (node.type === "row" || node.type === "column") {
+    for (const { child, rect: cr } of layoutChildren(node, inner, visible)) {
+      const hit = walkForRect(child, cr, matchFn, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function findVisibleNode(node, matchFn, depth = 0) {
+  if (!node || typeof node !== "object" || node.hidden || depth > 64) return null;
+  if (matchFn(node)) return node;
+  const visible = visibleChildren(node);
+  if (visible.length === 0) return null;
+  const candidates = node.type === "stack" ? stackCandidates(node, visible) : visible;
+  for (const c of candidates) {
+    const hit = findVisibleNode(c, matchFn, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// The `main` content rect in DESIGN px, walking the layout tree recursively
+// down to `"main"` (or the first visible `block` with `content.tab === "active"`).
 // `viewport` MUST already be design px. Returns null when anything needed is
 // unusable — the caller must fail loud, never fall back.
 export function mainRect(layoutObj, viewport) {
   const vw = num(viewport && viewport.width);
   const vh = num(viewport && viewport.height);
-  if (!layoutObj || typeof layoutObj !== "object" || !Array.isArray(layoutObj.children)) return null;
+  if (!layoutObj || typeof layoutObj !== "object" || layoutObj.hidden) return null;
   if (vw === null || vh === null || vw <= 0 || vh <= 0) return null;
-  const rootChildren = layoutObj.children;
-  const sidebar = findNode(layoutObj, "sidebar");
-  const sidebarVisible = Boolean(sidebar && !sidebar.hidden);
-  const sidebarWidth = sidebarVisible ? (nodePx(sidebar) ?? 0) : 0;
-  const sidebarIdx = rootChildren.findIndex((c) => c && c.id === "sidebar");
-  const workIdx = rootChildren.findIndex((c) => c && c.id === "work");
-  const sidebarOnRight = sidebarIdx !== -1 && workIdx !== -1 && sidebarIdx > workIdx;
-  const rootDivider = num(layoutObj && layoutObj.divider && layoutObj.divider.width) ?? 0;
+  const rootRect = { x: 0, y: 0, w: vw, h: vh };
+  const hit = walkForRect(layoutObj, rootRect, (n) => n.id === "main") ?? walkForRect(layoutObj, rootRect, isActiveTabBlock);
+  if (!hit || hit.w <= 0 || hit.h <= 0) return null;
+  return hit;
+}
 
-  const body = findNode(layoutObj, "work-body");
-  const [padV, padH] = paddingOf(body);
-
-  const tabs = findNode(layoutObj, "tabs");
-  const tabsHeight = tabs && !tabs.hidden ? (nodePx(tabs) ?? 0) : 0;
-  const status = findNode(layoutObj, "status");
-  const statusHeight = status && !status.hidden ? (nodePx(status) ?? 0) : 0;
-
-  const panel = findNode(layoutObj, "panel");
-  const panelVisible = Boolean(panel && !panel.hidden);
-  const panelWidth = panelVisible ? (nodePx(panel) ?? 0) : 0;
-  const bodyChildren = Array.isArray(body && body.children) ? body.children : [];
-  const panelIdx = bodyChildren.findIndex((c) => c && c.id === "panel");
-  const mainIdx = bodyChildren.findIndex((c) => c && c.id === "main");
-  const panelOnLeft = panelIdx !== -1 && mainIdx !== -1 && panelIdx < mainIdx;
-  const bodyGap = num(body && body.gap) ?? 0;
-
-  const sidebarReserve = sidebarVisible ? sidebarWidth + rootDivider : 0;
-  const x =
-    (sidebarOnRight ? 0 : sidebarReserve) +
-    padH +
-    (panelVisible && panelOnLeft ? panelWidth + bodyGap : 0);
-  let right = (sidebarOnRight ? vw - sidebarReserve : vw) - padH;
-  if (panelVisible && !panelOnLeft) right -= panelWidth + bodyGap;
-  const y = tabsHeight + padV;
-  const bottom = vh - statusHeight - padV;
-  const w = right - x;
-  const h = bottom - y;
-  if (w <= 0 || h <= 0) return null;
-  return { x, y, w, h };
+// Pane-frame chrome insets derived from the `main` (or active-tab) node's
+// `content.pane` config, in DESIGN px. Returns null when no `content.pane` is
+// present (callers fall back to legacy DEFAULT_INSETS).
+export function paneChrome(layoutObj, opts = {}) {
+  if (!layoutObj || typeof layoutObj !== "object") return null;
+  let node = findVisibleNode(layoutObj, (n) => n.id === "main");
+  if (node && !(node.content && typeof node.content.pane === "object")) {
+    const activeChild = findVisibleNode(node, isActiveTabBlock);
+    if (activeChild) node = activeChild;
+  }
+  if (!node) node = findVisibleNode(layoutObj, isActiveTabBlock);
+  const pane = node && node.content && node.content.pane;
+  if (!pane || typeof pane !== "object" || Array.isArray(pane)) return null;
+  const framed = Boolean(pane.lone) || Boolean(opts && opts.zoomed);
+  if (!framed) return { left: 0, right: 0, top: 0, bottom: 0, centerV: true };
+  const bw = Math.max(0, num(pane.border && pane.border.width) ?? 0, num(pane.focus && pane.focus.width) ?? 0);
+  const header = pane.header && typeof pane.header === "object" ? pane.header : null;
+  const headerVisible = Boolean(header && header.reveal !== "hover");
+  const hh = headerVisible ? Math.max(0, num(header.height) ?? 0) : 0;
+  const hDiv = hh > 0 ? 1 : 0;
+  const pos = header && header.position === "bottom" ? "bottom" : "top";
+  return {
+    left: bw,
+    right: bw,
+    top: bw + (pos === "top" ? hh + hDiv : 0),
+    bottom: bw + (pos === "bottom" ? hh + hDiv : 0),
+    centerV: true,
+  };
 }
 
 // Integer device-pixel pitch that the terminal lays cells out on. The terminal
@@ -159,9 +271,10 @@ export function solvePitch(spanDevice, n, ratioDevice) {
   const hi = Math.floor(spanDevice / n);
   if (lo <= hi) return Math.min(hi, Math.max(lo, Math.round(ratioDevice)));
   // No integer in the bracket: the span estimate is off. Use the ratio pitch
-  // only if it still fits n cells; otherwise fail loud.
+  // if it fits n cells (allowing <= 2 device px for 1px-border/subpixel
+  // rounding across zoom); otherwise fail loud.
   const p = Math.round(ratioDevice);
-  return p >= 1 && p * n <= spanDevice ? p : null;
+  return p >= 1 && p * n <= spanDevice + 2 ? p : null;
 }
 
 // The terminal cell grid inside the pane frame, DESIGN px, plus its cell size.
@@ -175,7 +288,7 @@ export function solvePitch(spanDevice, n, ratioDevice) {
 // Cell pitch is solved in integer device px from the content span and
 // cols/rows (solvePitch); the ratio only seeds the solver. Returns null when
 // any input is missing/stale/inconsistent (fail loud).
-export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAULT_INSETS, ratios = DEFAULT_CELL_RATIOS) {
+export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAULT_INSETS, ratios = DEFAULT_CELL_RATIOS, opts = {}) {
   const c = Math.floor(num(cols) ?? 0);
   const r = Math.floor(num(rows) ?? 0);
   const zoom = num(font && font.zoom);
@@ -187,24 +300,56 @@ export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAUL
   const main = mainRect(layoutObj, viewportD);
   if (!main || c < 1 || r < 1) return null;
   if (zoom === null || zoom <= 0 || fontSize === null || fontSize <= 0 || rw === null || rh === null || rw <= 0 || rh <= 0) return null;
-  const ins = insets && typeof insets === "object" ? insets : {};
-  const left = num(ins.left) ?? DEFAULT_INSETS.left;
-  const top = num(ins.top) ?? DEFAULT_INSETS.top;
-  const right = num(ins.right) ?? DEFAULT_INSETS.right;
-  const bottom = num(ins.bottom) ?? DEFAULT_INSETS.bottom;
 
   const pad = terminalPadding(font && font.terminal_padding);
   if (!pad) return null;
+
+  const chrome = paneChrome(layoutObj, opts);
+  const hasExplicit = insets !== undefined && insets !== null && insets !== DEFAULT_INSETS;
+  const ins = insets && typeof insets === "object" ? insets : {};
+
+  let left;
+  let top;
+  let rightChrome;
+  let bottomChrome;
+  let guardRight;
+  let guardBottom;
+  let centerV;
+
+  if (chrome) {
+    left = hasExplicit && num(ins.left) !== null ? num(ins.left) : chrome.left;
+    top = hasExplicit && num(ins.top) !== null ? num(ins.top) : chrome.top;
+    bottomChrome = hasExplicit && num(ins.bottom) !== null ? num(ins.bottom) : chrome.bottom;
+    rightChrome = chrome.right;
+    guardRight = hasExplicit && num(ins.right) !== null ? num(ins.right) : 12;
+    guardBottom = bottomChrome;
+    centerV = chrome.centerV && !(hasExplicit && num(ins.top) !== null);
+  } else {
+    left = num(ins.left) ?? DEFAULT_INSETS.left;
+    top = num(ins.top) ?? DEFAULT_INSETS.top;
+    const right = num(ins.right) ?? DEFAULT_INSETS.right;
+    const bottom = num(ins.bottom) ?? DEFAULT_INSETS.bottom;
+    rightChrome = 0;
+    bottomChrome = bottom;
+    guardRight = right;
+    guardBottom = bottom;
+    centerV = false;
+  }
+
   const x = main.x + left + pad.h;
-  const y = main.y + top + pad.v;
+  let y = main.y + top + pad.v;
   // Content span in device px: the main block minus the frame chrome and the
   // terminal padding on both sides (the terminal insets its text by padding
   // per side). Measured: 146 cols x 9 device px fits this span at zoom 1.1.
-  const spanW = (main.w - left - 2 * pad.h) * zoom;
-  const spanH = (main.h - top - bottom - 2 * pad.v) * zoom;
+  const spanW = (main.w - left - rightChrome - 2 * pad.h) * zoom;
+  const spanH = (main.h - top - bottomChrome - 2 * pad.v) * zoom;
   const pitchW = solvePitch(spanW, c, fontSize * rw * cwMul * zoom);
   const pitchH = solvePitch(spanH, r, fontSize * rh * lhMul * zoom);
   if (pitchW === null || pitchH === null) return null;
+  if (centerV) {
+    const slackH = Math.max(0, spanH - r * pitchH);
+    y += (slackH / 2) / zoom;
+  }
   const cellW = pitchW / zoom;
   const cellH = pitchH / zoom;
   const gw = c * cellW;
@@ -212,8 +357,8 @@ export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAUL
   // Staleness guard: the grid must sit inside the main block minus its
   // far-edge slack, or the viewport/layout/font no longer describe this
   // window (the source of gutter-collapsed chips). Fail loud instead.
-  if (x + gw > main.x + main.w - right + cellW + 0.5) return null;
-  if (y + gh > main.y + main.h - bottom + cellH + 0.5) return null;
+  if (x + gw > main.x + main.w - guardRight + cellW + 0.5) return null;
+  if (y + gh > main.y + main.h - guardBottom + cellH + 0.5) return null;
   return { x, y, w: gw, h: gh, cols: c, rows: r, cellW, cellH, pitchDevice: { w: pitchW, h: pitchH }, origin: { x: main.x, y: main.y } };
 }
 

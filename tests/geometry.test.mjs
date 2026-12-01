@@ -9,11 +9,13 @@ import {
   findNode,
   mergeState,
   mainRect,
+  paneChrome,
   gridRect,
   cellRect,
   chipRect,
   solvePitch,
 } from "../mods/quickselect/geometry.js";
+import { mergeConfig } from "../mods/quickselect/config.js";
 
 // The Customized layout on this machine, reduced to what the math reads:
 // sidebar 430 | work column [work-body(pad 8)[tabs 34? -> main]... status 28].
@@ -244,5 +246,189 @@ test("solvePitch: no integer fits the span -> fail loud, never a guessed pitch",
   assert.equal(solvePitch(1300, 146, 9), null, "146 x 9 = 1314 does not fit 1300");
   assert.equal(solvePitch(1000, 0, 9), null);
   assert.equal(solvePitch(0, 10, 9), null);
+});
+
+// ---------- Root Cause 2: recursive mainRect, paneChrome, centering, insetsOverrides ----------
+
+const terminalsLayout = () => ({
+  id: "root",
+  type: "column",
+  padding: [6, 6],
+  gap: 8,
+  children: [
+    { id: "tabs", type: "block", size: { px: 38 } },
+    {
+      id: "main",
+      type: "block",
+      content: {
+        tab: "active",
+        pane: {
+          header: { height: 38, position: "top", reveal: "always" },
+          border: { width: 1 },
+          lone: true,
+        },
+      },
+    },
+  ],
+});
+
+const customizedPaneLayout = (paneOverrides = {}, tabsPx = 39) => ({
+  id: "root",
+  type: "row",
+  divider: { width: 1 },
+  children: [
+    { id: "sidebar", type: "column", size: { px: 430 }, children: [{ id: "spaces", type: "block" }] },
+    {
+      id: "work",
+      type: "column",
+      children: [
+        { id: "tabs", type: "block", size: { px: tabsPx } },
+        {
+          id: "work-body",
+          type: "row",
+          padding: 8,
+          gap: 8,
+          children: [
+            {
+              id: "main",
+              type: "block",
+              content: {
+                tab: "active",
+                pane: {
+                  header: { height: 30, position: "top", reveal: "always" },
+                  border: { width: 1 },
+                  lone: true,
+                  ...paneOverrides,
+                },
+              },
+            },
+            { id: "panel", type: "column", size: { px: 368 }, hidden: true },
+          ],
+        },
+        { id: "status", type: "block", size: { px: 28 } },
+        { id: "auto-tile", type: "block", size: { px: 0 } },
+        { id: "dpi-zoom", type: "block", size: { px: 0 } },
+      ],
+    },
+  ],
+});
+
+test("mainRect: terminals.json-style layout (root column, padding [6,6], gap 8, no work-body)", () => {
+  const layout = terminalsLayout();
+  const m = mainRect(layout, VP_DESIGN);
+  assert.ok(m);
+  assert.equal(m.x, 6);
+  assert.equal(m.y, 6 + 38 + 8);
+  assert.ok(Math.abs(m.w - (VP_DESIGN.width - 12)) < 1e-9);
+  assert.ok(Math.abs(m.h - (VP_DESIGN.height - 12 - 38 - 8)) < 1e-9);
+  assert.deepEqual(paneChrome(layout), { left: 1, right: 1, top: 40, bottom: 1, centerV: true });
+});
+
+test("mainRect: panel shown on the left, weight distribution, stack active, and tab:active fallback", () => {
+  const leftPanel = JSON.parse(JSON.stringify(TREE));
+  const body = leftPanel.children[1].children[0];
+  body.children = [
+    { ...body.children[1], hidden: false },
+    body.children[0],
+  ];
+  const mp = mainRect(leftPanel, VP_DESIGN);
+  assert.equal(mp.x, 430 + 1 + 8 + 368 + 8);
+  assert.ok(Math.abs(mp.w - (VP_DESIGN.width - 439 - 8 - 368 - 8)) < 1e-9);
+
+  const weighted = {
+    id: "root",
+    type: "row",
+    gap: 10,
+    children: [
+      { id: "left", type: "block", size: { weight: 1 } },
+      { id: "main", type: "block", size: { weight: 2 } },
+    ],
+  };
+  const mw = mainRect(weighted, { width: 910, height: 500 });
+  assert.deepEqual(mw, { x: 310, y: 0, w: 600, h: 500 });
+
+  const stacked = {
+    id: "root",
+    type: "stack",
+    padding: [4, 6],
+    active: "pane-b",
+    children: [
+      { id: "pane-a", type: "block", content: { tab: "active" } },
+      { id: "pane-b", type: "block", content: { tab: "active" } },
+    ],
+  };
+  assert.deepEqual(mainRect(stacked, { width: 1000, height: 600 }), { x: 6, y: 4, w: 988, h: 592 });
+});
+
+test("paneChrome: header reveal hover, bottom position, lone false vs zoomed true", () => {
+  assert.equal(paneChrome(TREE), null);
+
+  const hoverHdr = customizedPaneLayout({
+    header: { height: 30, position: "top", reveal: "hover" },
+  });
+  assert.deepEqual(paneChrome(hoverHdr), { left: 1, right: 1, top: 1, bottom: 1, centerV: true });
+
+  const bottomHdr = customizedPaneLayout({
+    header: { height: 30, position: "bottom", reveal: "always" },
+    focus: { width: 2 },
+  });
+  assert.deepEqual(paneChrome(bottomHdr), { left: 2, right: 2, top: 2, bottom: 33, centerV: true });
+
+  const unframed = customizedPaneLayout({ lone: false });
+  assert.deepEqual(paneChrome(unframed, { zoomed: false }), { left: 0, right: 0, top: 0, bottom: 0, centerV: true });
+  assert.deepEqual(paneChrome(unframed, { zoomed: true }), { left: 1, right: 1, top: 32, bottom: 1, centerV: true });
+});
+
+test("gridRect: Customized.json-style content.pane 54 rows at 1840x1080 zoom 1.1 lands within 1px of 104 dev px", () => {
+  const layout = customizedPaneLayout({}, 39);
+  const g = gridRect(layout, VP_DESIGN, FONT, 146, 54);
+  assert.ok(g);
+  assert.deepEqual(g.pitchDevice, { w: 9, h: 17 });
+  const devY = g.y * ZOOM;
+  assert.ok(Math.abs(devY - 104) < 1.0, `expected y*zoom within 1px of 104, got ${devY}`);
+});
+
+test("gridRect: 59 rows at 1840x1200 zoom 1.1 tight vertical fit centers slack cleanly", () => {
+  const layout = customizedPaneLayout({}, 42);
+  const vp1200 = { width: 1840 / ZOOM, height: 1200 / ZOOM };
+  const g = gridRect(layout, vp1200, FONT, 146, 59);
+  assert.ok(g, "59 rows at 1840x1200 must succeed with paneChrome");
+  assert.equal(g.pitchDevice.h, 17);
+  const m = mainRect(layout, vp1200);
+  const chrome = paneChrome(layout);
+  const spanH = (m.h - chrome.top - chrome.bottom - 2 * FONT.terminal_padding[1]) * ZOOM;
+  const slackH = spanH - 59 * 17;
+  const expectedY = m.y + chrome.top + FONT.terminal_padding[1] + (slackH / 2) / ZOOM;
+  assert.ok(Math.abs(g.y - expectedY) < 1e-9, `expected centered y=${expectedY}, got ${g.y}`);
+});
+
+test("gridRect + config.insetsOverrides: explicit { top: 40 } overrides paneChrome.top without double-centering", () => {
+  const layout = customizedPaneLayout({}, 39);
+  const cfgDefault = mergeConfig(null);
+  assert.deepEqual(cfgDefault.insetsOverrides, {});
+  const gDefault = gridRect(layout, VP_DESIGN, FONT, 146, 54, cfgDefault.insetsOverrides);
+  assert.ok(gDefault);
+  const m = mainRect(layout, VP_DESIGN);
+  assert.ok(gDefault.y > m.y + 32 + FONT.terminal_padding[1], "empty insetsOverrides still centers slack");
+
+  const cfgOverride = mergeConfig({ insets: { top: 40, left: -1, bad: 10 } });
+  assert.deepEqual(cfgOverride.insetsOverrides, { top: 40 });
+  assert.equal(cfgOverride.insets.top, 40);
+  assert.equal(cfgOverride.insets.right, DEFAULT_INSETS.right);
+
+  const gOverride = gridRect(layout, VP_DESIGN, FONT, 146, 53, cfgOverride.insetsOverrides);
+  assert.ok(gOverride);
+  assert.ok(Math.abs(gOverride.y - (m.y + 40 + FONT.terminal_padding[1])) < 1e-9, "explicit top disables vertical centering");
+  assert.ok(Math.abs(gOverride.x - (m.x + 1 + FONT.terminal_padding[0])) < 1e-9, "unspecified left still comes from paneChrome");
+});
+
+test("solvePitch & gridRect: allows <=2px border/subpixel rounding (1280x820 Bunny 39 rows) while still failing large deficits", () => {
+  assert.equal(solvePitch(662.7, 39, 17.0026), 17);
+  assert.equal(solvePitch(660, 39, 17.0026), null);
+  const layout = customizedPaneLayout({}, 42);
+  const vp820 = { width: 1280 / ZOOM, height: 820 / ZOOM };
+  const g = gridRect(layout, vp820, FONT, 83, 39);
+  assert.ok(g, "39 rows at 1280x820 zoom 1.1 must resolve pitch 17 within subpixel chrome tolerance");
+  assert.deepEqual(g.pitchDevice, { w: 9, h: 17 });
 });
 

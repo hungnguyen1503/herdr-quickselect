@@ -31,6 +31,7 @@ import {
   readTextFile,
   theme,
   settings,
+  keys,
 } from "herdr";
 import { matchesForMode, stripAnsi, uniqueTargets } from "./match.js";
 import { assignLabels, Typing } from "./labels.js";
@@ -38,6 +39,9 @@ import { parseScreen } from "./screen.js";
 import { mergeConfig, compileExtras } from "./config.js";
 import { buildResume } from "./resume.js";
 import { gridRect, cellRect, mainRect, mergeState, chipText } from "./geometry.js";
+import { resolveBindings, classifyOverlayKey, shouldClaim } from "./keys.js";
+
+let keysBound = false;
 
 const HINTS = {
   open: "type a label to copy · UPPERCASE copies and pastes · Esc cancels",
@@ -83,14 +87,51 @@ export default class QuickSelect extends View {
       // inside the overlay knows its own id for sure — publish it so the sink
       // (and a later instance after a reload) can always close it.
       setShared("quickselect.overlayId", String(this.p.overlay));
+      setShared("quickselect.overlayMode", this.p.mode ?? "open");
       this.typing = new Typing(this.p.labels ?? []);
       this.alphaSet = new Set(String(this.p.alphabet ?? "").toLowerCase());
+      const { openChords, resumeChords } = checking() ? resolveBindings([]) : resolveBindings(keys());
+      this.openChords = openChords;
+      this.resumeChords = resumeChords;
+      this._closing = false;
+      if (!checking() && !keysBound) {
+        const bindings = [
+          { keystroke: "escape", action: "quickselect_cancel", context: "QuickSelect" },
+          { keystroke: "ctrl-c", action: "quickselect_cancel", context: "QuickSelect" },
+          { keystroke: "ctrl-g", action: "quickselect_cancel", context: "QuickSelect" },
+          ...[...openChords].map((keystroke) => ({ keystroke, action: "quickselect_toggle_open", context: "QuickSelect" })),
+          ...[...resumeChords].map((keystroke) => ({ keystroke, action: "quickselect_toggle_resume", context: "QuickSelect" })),
+        ];
+        try {
+          cx.bind_keys(bindings);
+          keysBound = true;
+        } catch {
+          try {
+            cx.bind_keys([
+              { keystroke: "escape", action: "quickselect_cancel", context: "QuickSelect" },
+              { keystroke: "ctrl-c", action: "quickselect_cancel", context: "QuickSelect" },
+              { keystroke: "ctrl-g", action: "quickselect_cancel", context: "QuickSelect" },
+              { keystroke: "ctrl-shift-space", action: "quickselect_toggle_open", context: "QuickSelect" },
+              { keystroke: "ctrl-shift-q", action: "quickselect_toggle_resume", context: "QuickSelect" },
+            ]);
+            keysBound = true;
+          } catch {
+            // fallback handled by on_key_down
+          }
+        }
+      }
       this.h = cx.focus_handle();
       this.h.focus();
       // An overlay window that lost the keyboard behind another popup regains it here.
-      cx.timer.after(400, () => this.h?.focus());
+      if (!checking()) {
+        cx.timer.after(400, () => {
+          if (!this._closing) this.h?.focus();
+        });
+      }
     } else if (!checking()) {
       this.vp = null; // cached viewport px, refreshed on any mouse move
+      this.sig = null;
+      this.lastTerminal = null;
       cx.spawn(async (spawnCx) => {
         for (;;) {
           const command = await nextCommand();
@@ -102,15 +143,34 @@ export default class QuickSelect extends View {
   }
 
   async close(_cx) {
-    if (this.p && this.p.overlay) setShared("quickselect.overlayId", null);
+    if (this.p && this.p.overlay) {
+      setShared("quickselect.overlayId", null);
+      setShared("quickselect.overlayMode", null);
+    }
   }
 
   // Multiple shown copies would each hear one key press; claim it once.
   claim(command) {
-    const stamp = command + ":" + Math.floor(Date.now() / 1500);
-    if (shared("quickselect.claim") === stamp) return false;
-    setShared("quickselect.claim", stamp);
+    const now = Date.now();
+    if (!shouldClaim(shared("quickselect.claim"), command, now)) return false;
+    setShared("quickselect.claim", { cmd: command, at: now });
     return true;
+  }
+
+  closeActiveOverlay() {
+    for (const id of [this.overlayId, shared("quickselect.overlayId")]) {
+      if (typeof id === "string") {
+        try {
+          closeOverlay(id);
+        } catch {
+          // already gone
+        }
+      }
+    }
+    this.overlayId = null;
+    this.sig = null;
+    setShared("quickselect.overlayId", null);
+    setShared("quickselect.overlayMode", null);
   }
 
   async loadConfig() {
@@ -150,22 +210,30 @@ export default class QuickSelect extends View {
       return;
     }
     if (command === "close") {
-      for (const id of [this.overlayId, shared("quickselect.overlayId")]) {
-        if (typeof id === "string") {
-          try {
-            closeOverlay(id);
-          } catch {
-            // already gone
-          }
-        }
-      }
-      setShared("quickselect.overlayId", null);
+      this.closeActiveOverlay();
+      setShared("quickselect.pendingTarget", null);
       return;
     }
     if (!this.claim(command)) return;
     const mode = String(command).endsWith("resume") ? "resume" : "open";
+    const activeOverlay = this.overlayId ?? shared("quickselect.overlayId");
+    const activeMode = shared("quickselect.overlayMode");
+    if (typeof activeOverlay === "string" && activeMode === mode) {
+      const pending = shared("quickselect.pendingTarget");
+      setShared("quickselect.pendingTarget", null);
+      this.closeActiveOverlay();
+      const termToFocus = this.lastTerminal ?? (pending && typeof pending === "object" ? pending.terminal : null) ?? focused()?.terminal;
+      if (termToFocus) run("pane.focus", { terminal: termToFocus });
+      return;
+    }
     const term = focused();
-    const terminal = term?.terminal;
+    const pending = shared("quickselect.pendingTarget");
+    setShared("quickselect.pendingTarget", null);
+    const freshPending =
+      pending && typeof pending === "object" && typeof pending.at === "number" && Date.now() - pending.at < 2000
+        ? pending
+        : null;
+    const terminal = term?.terminal ?? freshPending?.terminal ?? null;
     if (!terminal) {
       notify({ title: "Quick Select", body: "No terminal has focus.", level: "warning" });
       return;
@@ -174,7 +242,12 @@ export default class QuickSelect extends View {
     // the main-block rect is not the focused pane's rect — refuse rather than
     // draw chips over the wrong text (v2 addendum: accuracy or nothing).
     const all = panes() ?? [];
-    const pane = all.find((p) => p.terminal === terminal || p.pane === term.pane);
+    const pane = all.find(
+      (p) =>
+        p.terminal === terminal ||
+        (term?.pane && p.pane === term.pane) ||
+        (freshPending?.pane && p.pane === freshPending.pane)
+    );
     if (pane) {
       const siblings = all.filter((p) => p.tab === pane.tab && p.terminal);
       if (siblings.length > 1 && !pane.zoomed) {
@@ -224,12 +297,17 @@ export default class QuickSelect extends View {
     // layout tree and the overlay's own drawing space are DESIGN px; the only
     // bridge is settings().zoom. Missing/stale input -> gridRect returns null
     // and we fail loud — never draw at a guessed rectangle.
-    const viewport = readViewport("open"); // fresh at open: a cached vp can predate a zoom change
+    const freshVp = readViewport("open"); // prefer fresh at open; fall back to render/event cache
+    if (freshVp) this.vp = freshVp;
+    const viewport = freshVp ?? this.vp;
     const st = settings() ?? {};
     const zoom = typeof st.zoom === "number" && st.zoom > 0 ? st.zoom : null;
     const viewportD = viewport && zoom ? { width: viewport.width / zoom, height: viewport.height / zoom } : null;
     const layoutTree = await this.effectiveLayout();
-    const g = gridRect(layoutTree, viewportD, st, gridInfo.cols, gridInfo.rows, cfg.insets, cfg.cellRatios);
+    this.effLayout = layoutTree;
+    const g = gridRect(layoutTree, viewportD, st, gridInfo.cols, gridInfo.rows, cfg.insetsOverrides, cfg.cellRatios, {
+      zoomed: Boolean(pane && pane.zoomed),
+    });
     if (!g) {
       notify({
         title: "Quick Select",
@@ -238,39 +316,31 @@ export default class QuickSelect extends View {
       });
       return;
     }
+    const fontFamily =
+      (typeof st.font_family === "string" && st.font_family) ||
+      (typeof st.font === "string" && st.font) ||
+      "JetBrains Mono";
     const labeled = assignLabels(targets.map((t) => t.text), cfg.alphabet);
     const labelBy = new Map(labeled.map((l) => [l.text, l.label]));
     const items = matches.map((m) => ({ ...m, label: labelBy.get(m.text) }));
-    if (this.overlayId) {
-      try {
-        closeOverlay(this.overlayId);
-      } catch {
-        // already gone
-      }
-    }
-    // A mod reload can orphan the previous instance's overlay (its id died
-    // with the instance). The id lives in shared state precisely so the next
-    // instance can close it instead of stacking ghost windows.
-    const stale = shared("quickselect.overlayId");
-    if (typeof stale === "string") {
-      try {
-        closeOverlay(stale);
-      } catch {
-        // already gone
-      }
-    }
+    this.closeActiveOverlay();
+    this.lastTerminal = terminal;
     this.overlayId = openOverlay({
       mod: "quickselect",
       kind: "window",
       frame: "none",
-      // `at`/size are window px = design px x zoom; the CONTENT the overlay
-      // copy draws stays in design px (its own window applies zoom).
-      at: { x: g.x * zoom, y: g.y * zoom },
-      width: Math.round(g.w * zoom),
-      height: Math.round(g.h * zoom),
+      // `at` is window/device px (design px x zoom), whereas `width`/`height`
+      // and the CONTENT drawn inside the overlay are DESIGN px (its own window
+      // applies zoom). Passing `g.* * zoom` for width/height double-scaled the
+      // overlay box and pushed the bottom hint bar below the window.
+      at: { x: Math.round(g.x * zoom), y: Math.round(g.y * zoom) },
+      width: Math.max(2, g.w),
+      height: Math.max(2, g.h),
       props: {
         mode,
         terminal,
+        pane: pane?.pane ?? term?.pane ?? freshPending?.pane ?? null,
+        fontFamily,
         grid: g,
         items,
         labels: labeled.map((l) => l.label.toLowerCase()),
@@ -283,7 +353,10 @@ export default class QuickSelect extends View {
     });
     // The overlay copy publishes its authoritative id in its init; whatever
     // openOverlay returned only refines it.
-    if (this.overlayId) setShared("quickselect.overlayId", String(this.overlayId));
+    if (this.overlayId) {
+      setShared("quickselect.overlayId", String(this.overlayId));
+      setShared("quickselect.overlayMode", mode);
+    }
   }
 
   // Diagnostics for inset tuning and geometry bugs: every pixel source the
@@ -310,17 +383,32 @@ export default class QuickSelect extends View {
         const cfg = await this.loadConfig();
         const tree = await this.effectiveLayout();
         const st0 = settings() ?? {};
+        const allPanes = panes() ?? [];
+        const p0 = term ? allPanes.find((p) => p.terminal === term.terminal || p.pane === term.pane) : null;
         const z0 = typeof st0.zoom === "number" && st0.zoom > 0 ? st0.zoom : null;
         const vpD = this.vp && z0 ? { width: this.vp.width / z0, height: this.vp.height / z0 } : null;
-        gridInput = { vp: this.vp ?? null, viewportD: vpD, zoom: z0, font: st0.font_size ?? null, cols: info.cols, rows: info.rows, insets: cfg.insets, ratios: cfg.cellRatios };
-        grid = gridRect(tree, vpD, st0, info.cols, info.rows, cfg.insets, cfg.cellRatios);
+        gridInput = {
+          vp: this.vp ?? null,
+          viewportD: vpD,
+          zoom: z0,
+          font: st0.font_size ?? null,
+          fontFamily: st0.font_family ?? st0.font ?? null,
+          cols: info.cols,
+          rows: info.rows,
+          insets: cfg.insetsOverrides,
+          insetsOverrides: cfg.insetsOverrides,
+          ratios: cfg.cellRatios,
+        };
+        grid = gridRect(tree, vpD, st0, info.cols, info.rows, cfg.insetsOverrides, cfg.cellRatios, {
+          zoomed: Boolean(p0 && p0.zoomed),
+        });
       }
     } catch (e) {
       grid = { error: String((e && e.message) || e) };
     }
     const s = settings() ?? {};
     const pick = {};
-    for (const k of ["zoom", "font_size", "ui_font_size", "terminal_padding", "padding", "terminal_line_height", "terminal_cell_width", "terminal_font_size"]) {
+    for (const k of ["zoom", "font", "font_family", "font_size", "ui_font_size", "terminal_padding", "padding", "terminal_line_height", "terminal_cell_width", "terminal_font_size"]) {
       if (k in s) pick[k] = s[k];
     }
     const snap = {
@@ -343,9 +431,12 @@ export default class QuickSelect extends View {
 
   // A completed label: close first, then act on the capture-time terminal.
   fire(target, upper, cx) {
+    if (!this.p.overlay || this._closing) return;
+    this._closing = true;
     const p = this.p;
     closeOverlay(p.overlay);
     setShared("quickselect.overlayId", null);
+    setShared("quickselect.overlayMode", null);
     if (p.mode === "resume") {
       const text = buildResume(p.cfg.resume.argv, target.text);
       if (upper && p.cfg.resume.pressEnterOnUpper) {
@@ -361,32 +452,64 @@ export default class QuickSelect extends View {
       cx.write_to_clipboard(target.text);
       if (!upper) return;
     }
-    run("pane.focus", { terminal: p.terminal });
+    if (p.terminal) run("pane.focus", { terminal: p.terminal });
     run("terminal.paste");
   }
 
+  cancelOverlay() {
+    if (!this.p.overlay || this._closing) return;
+    this._closing = true;
+    closeOverlay(this.p.overlay);
+    setShared("quickselect.overlayId", null);
+    setShared("quickselect.overlayMode", null);
+    // Hand the keyboard back: the overlay took focus on open.
+    if (this.p.terminal) run("pane.focus", { terminal: this.p.terminal });
+  }
+
+  toggleOrSwitch(targetMode) {
+    if (targetMode === (this.p.mode ?? "open")) {
+      this.cancelOverlay();
+      return;
+    }
+    if (!this.p.overlay || this._closing) return;
+    this._closing = true;
+    setShared("quickselect.pendingTarget", { terminal: this.p.terminal, pane: this.p.pane ?? null, at: Date.now() });
+    closeOverlay(this.p.overlay);
+    setShared("quickselect.overlayId", null);
+    setShared("quickselect.overlayMode", null);
+    if (this.p.terminal) run("pane.focus", { terminal: this.p.terminal });
+    run(targetMode === "resume" ? "quickselect.resume" : "quickselect.open");
+  }
+
   key(e, cx) {
-    if (e.key === "escape") {
-      closeOverlay(this.p.overlay);
-      setShared("quickselect.overlayId", null);
-      // Hand the keyboard back: the overlay took focus on open.
-      run("pane.focus", { terminal: this.p.terminal });
+    const act = classifyOverlayKey(e, this.openChords, this.resumeChords);
+    if (act.kind === "ignore" || act.kind === "pass") return;
+    if (act.kind === "cancel") {
+      this.cancelOverlay();
       cx.stop_propagation();
       return;
     }
-    if (e.key === "backspace") {
+    if (act.kind === "mode") {
+      this.toggleOrSwitch(act.mode);
+      cx.stop_propagation();
+      return;
+    }
+    if (act.kind === "backspace") {
       this.typing.backspace();
       cx.notify();
+      cx.stop_propagation();
       return;
     }
-    const ch = e.key_char && e.key_char.length === 1 ? e.key_char : null;
-    if (!ch || !this.alphaSet.has(ch.toLowerCase())) return;
-    const r = this.typing.press(ch);
-    if (r.kind === "fire") {
-      this.fire(this.p.targets[r.index], r.upper, cx);
-      return;
+    if (act.kind === "char") {
+      if (!this.alphaSet.has(act.ch.toLowerCase())) return;
+      const r = this.typing.press(act.ch);
+      cx.stop_propagation();
+      if (r.kind === "fire") {
+        this.fire(this.p.targets[r.index], r.upper, cx);
+        return;
+      }
+      cx.notify();
     }
-    cx.notify();
   }
 
   // One match: a translucent highlight over its cells plus the label chip at
@@ -399,6 +522,7 @@ export default class QuickSelect extends View {
     const lit = !this.typing.buffer || this.typing.lit(m.label);
     const chip = cellRect(g, m.row, m.start, Math.max(1, m.label.length));
     const { fontSize: fs, lineHeight } = chipText(g.cellH, this.p.chipFontScale ?? 0.88);
+    const fontFamily = this.p.fontFamily || "JetBrains Mono";
     return [
       div()
         .id("hl" + m.row + ":" + m.start)
@@ -420,6 +544,7 @@ export default class QuickSelect extends View {
         .items_center()
         .justify_center()
         .overflow_hidden()
+        .font_family(fontFamily)
         .text_size(fs)
         .line_height(lineHeight)
         .bg(lit ? c.labelBg : "#00000000")
@@ -436,7 +561,11 @@ export default class QuickSelect extends View {
       const vp = readViewport("render");
       if (vp) this.vp = vp;
       // Mirror the overlay copy's close (fire/escape) — the id lives there.
-      if (this.overlayId && shared("quickselect.overlayId") === null) this.overlayId = null;
+      if (this.overlayId && shared("quickselect.overlayId") === null) {
+        this.overlayId = null;
+        this.sig = null;
+        this.effLayout = null;
+      }
       // A resize/layout change while an overlay is open moves (or invalidates)
       // the grid the chips were placed for. Recomputing mid-overlay would make
       // old chip elements land on new cells — silently wrong — so close it and
@@ -445,15 +574,11 @@ export default class QuickSelect extends View {
         try {
           const st = settings() ?? {};
           const z = typeof st.zoom === "number" && st.zoom > 0 ? st.zoom : null;
-          const m = z && mainRect(layout(), { width: this.vp.width / z, height: this.vp.height / z });
+          const m = z && mainRect(this.effLayout ?? layout(), { width: this.vp.width / z, height: this.vp.height / z });
           const sig = m ? [m.x, m.y, m.w, m.h, this.vp.width, this.vp.height, z].join(",") : null;
           if (sig && this.sig && sig !== this.sig) {
-            try {
-              closeOverlay(this.overlayId);
-            } catch {
-              // already gone
-            }
-            this.overlayId = null;
+            this.closeActiveOverlay();
+            this.effLayout = null;
             notify({ title: "Quick Select", body: "Layout changed — overlay closed. Reopen to refresh.", level: "info", timeout: 2200 });
           }
           if (sig) this.sig = sig;
@@ -479,9 +604,23 @@ export default class QuickSelect extends View {
     const bars = [];
     for (const m of p.items ?? []) bars.push(...this.matchNode(m, t));
     const fs = Math.max(8, p.grid.cellH * (p.chipFontScale ?? 0.88));
+    const fontFamily = p.fontFamily || "JetBrains Mono";
     return div()
       .id("quickselect")
+      .key_context("QuickSelect")
       .track_focus(this.h)
+      .on_action("quickselect_cancel", (_e, cx) => {
+        cx.stop_propagation();
+        this.cancelOverlay();
+      })
+      .on_action("quickselect_toggle_open", (_e, cx) => {
+        cx.stop_propagation();
+        this.toggleOrSwitch("open");
+      })
+      .on_action("quickselect_toggle_resume", (_e, cx) => {
+        cx.stop_propagation();
+        this.toggleOrSwitch("resume");
+      })
       .on_key_down((e, cx) => this.key(e, cx))
       .relative()
       .size_full()
@@ -499,7 +638,12 @@ export default class QuickSelect extends View {
           .gap(10)
           .bg(t.background + "e0")
           .child(
-            div().text_color(this.p.colors.matchFg).font_semibold().text_size(fs).child("› " + (this.typing.buffer.toUpperCase() || " "))
+            div()
+              .font_family(fontFamily)
+              .text_color(this.p.colors.matchFg)
+              .font_semibold()
+              .text_size(fs)
+              .child("› " + (this.typing.buffer.toUpperCase() || " "))
           )
           .child(div().text_size(fs * 0.8).text_color(t.dim).child(HINTS[p.mode] ?? HINTS.open))
       );
