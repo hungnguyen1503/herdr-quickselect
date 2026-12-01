@@ -104,7 +104,7 @@ Optional `~/.config/herdr-app/quickselect.json`; every option and default in
 | `patterns.extra` | `[]` | JS regex strings appended to the structured set |
 | `resume.argv` | `["omp", "--resume"]` | command composed in token mode |
 | `resume.pressEnterOnUpper` | `true` | uppercase also submits |
-| `insets.left` / `right` / `top` / `bottom` | `0` / `12` / `49.4` / `0` | design px from the main block corner to the terminal grid origin (and far-edge margins); rebases chips on non-default pane frames |
+| `insets.left` / `right` / `top` / `bottom` | `0` / `12` / `35.4` / `0` | design px from the main block corner to the terminal grid origin, before the terminal's own padding (added automatically); far-edge margins; rebases chips on non-default pane frames |
 | `cellWidthRatio` / `cellHeightRatio` | `0.596` / `1.126` | terminal cell as a share of `font_size`; tune for non-default terminal fonts (drift ∝ column index) |
 | `chipFontScale` | `0.88` | label size as a share of the cell height |
 

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-01
+
+### Fixed
+
+- Chips sat about two cells left of their words. The grid origin ignored the
+  terminal's own padding (`settings().terminal_padding`, `[vertical, horizontal]`
+  or a number), so every column was offset by the horizontal padding (12 design
+  px, ~13 device px at zoom 1.1). `gridRect` now adds it to both axes; the
+  vertical part replaces 14 px of `DEFAULT_INSETS.top` (49.4 → 35.4), so the total
+  row origin is unchanged. Malformed padding fails loud (null).
+
+
 ## [1.1.2] - 2026-12-01
 
 ### Fixed

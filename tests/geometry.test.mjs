@@ -56,7 +56,8 @@ const TREE = {
 const VP_DEVICE = { width: 1840, height: 1080 };
 const ZOOM = 1.1;
 const VP_DESIGN = { width: VP_DEVICE.width / ZOOM, height: VP_DEVICE.height / ZOOM };
-const FONT = { font_size: 13.7273, terminal_line_height: 1, terminal_cell_width: 1 };
+const FONT = { font_size: 13.7273, terminal_line_height: 1, terminal_cell_width: 1, terminal_padding: [14, 12] };
+const FONT_NOPAD = { font_size: 13.7273, terminal_line_height: 1, terminal_cell_width: 1 };
 
 const gridTree = () => {
   // tabs lives inside the main column: findNode walks, mainRect reads it.
@@ -134,22 +135,21 @@ test("gridRect: cell size comes from the FONT, not from avail/cols", () => {
   // device pitch measured 9.0 -> design 8.18; row 17.0 -> 15.455
   assert.ok(Math.abs(g.cellW - 13.7273 * 0.596) < 1e-6);
   assert.ok(Math.abs(g.cellH - 13.7273 * 1.126) < 1e-6);
-  // origin: sidebar 430 + divider 1 + pad 8 + left inset 0; tabs 34 + 8 + top 49.5
-  assert.ok(Math.abs(g.x - 439) < 0.5);
+  // origin: sidebar 430 + divider 1 + pad 8 + left inset 0 + padding h 12; tabs 34 + 8 + top 35.4 + padding v 14
+  assert.ok(Math.abs(g.x - 451) < 0.5);
   assert.ok(Math.abs(g.y - 96.4) < 0.3, "y0 design must be 96.4 (measured), got " + g.y);
 });
 
 test("gridRect: half-cell accuracy at the far column (v1.1 gutter regression)", () => {
   const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54, DEFAULT_INSETS, DEFAULT_CELL_RATIOS);
-  // Ground truth from `herdr-app shot` pixel analysis: grid origin device
-  // (482, 106), device cell pitch (9.0, 17.0). Chip at col 85 must land at
-  // device x 482 + 85*9 = 1247, within half a cell (4.5 device px).
+  // Chip at col 85 must land at the device grid origin (451 x 1.1) + 85 x 9.0
+  // device pitch, within half a cell (4.5 device px).
   const devX = (designLocalX) => g.x * ZOOM + designLocalX * ZOOM;
   const devY = (row) => g.y * ZOOM + row * g.cellH * ZOOM;
   const col85 = devX(cellRect(g, 0, 85).left);
-  assert.ok(Math.abs(col85 - (482 + 85 * 9.0)) <= 4.5, `col85 at ${col85}`);
+  assert.ok(Math.abs(col85 - (451 * ZOOM + 85 * 9.0)) <= 4.5, `col85 at ${col85}`);
   const col145 = devX(cellRect(g, 0, 145).left);
-  assert.ok(Math.abs(col145 - (482 + 145 * 9.0)) <= 4.5, `col145 at ${col145}`);
+  assert.ok(Math.abs(col145 - (451 * ZOOM + 145 * 9.0)) <= 4.5, `col145 at ${col145}`);
   assert.ok(Math.abs(devY(8) - (106 + 8 * 17.0)) <= 8.5, `row8 at ${devY(8)}`);
 });
 
@@ -200,4 +200,22 @@ test("chipRect keeps a minimum of one cell", () => {
   const g = gridRect(gridTree(), VP_DESIGN, FONT, 146, 54);
   assert.equal(chipRect(g, 1, 5, 1).width, g.cellW);
   assert.equal(chipRect(g, 1, 5, 0).width, g.cellW);
+});
+
+test("gridRect: terminal_padding shifts the grid by its horizontal and vertical parts", () => {
+  const base = gridRect(gridTree(), VP_DESIGN, FONT_NOPAD, 146, 54);
+  const num = gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: 12 }, 146, 54);
+  const arr = gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: [14, 12] }, 146, 54);
+  assert.ok(base && num && arr);
+  assert.ok(Math.abs(num.x - base.x - 12) < 1e-9 && Math.abs(num.y - base.y - 12) < 1e-9, "number pads both axes");
+  assert.ok(Math.abs(arr.x - base.x - 12) < 1e-9, "[v,h] horizontal shifts x");
+  assert.ok(Math.abs(arr.y - base.y - 14) < 1e-9, "[v,h] vertical shifts y");
+});
+
+test("gridRect: absent terminal_padding adds nothing; malformed padding fails loud", () => {
+  const absent = gridRect(gridTree(), VP_DESIGN, FONT_NOPAD, 146, 54);
+  assert.ok(Math.abs(absent.x - 439) < 1e-9);
+  assert.ok(Math.abs(absent.y - 82.4) < 1e-9, "main.y 47 + default top 35.4");
+  assert.equal(gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: "12" }, 146, 54), null);
+  assert.equal(gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: [1] }, 146, 54), null);
 });

@@ -26,13 +26,28 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 // Default pane-frame chrome offsets, DESIGN px, calibrated against
 // `herdr-app shot` on this machine (Customized layout, laptop 15.6").
-// left/top position the grid origin inside the main block; right/bottom are
-// the slack the terminal leaves at the far edges — used only as sanity
-// margins, never for cell math.
-export const DEFAULT_INSETS = { left: 0, right: 12, top: 49.4, bottom: 0 };
+// left/top position the grid origin inside the main block; the terminal's own
+// padding (settings().terminal_padding) is added on top of them, so `top` is
+// only the pane-frame chrome above the padding. right/bottom are the slack the
+// terminal leaves at the far edges — used only as sanity margins, never for
+// cell math.
+export const DEFAULT_INSETS = { left: 0, right: 12, top: 35.4, bottom: 0 };
 
 // Font advance / line-box ratios of the terminal font at zoom 1 (see header).
 export const DEFAULT_CELL_RATIOS = { width: 0.596, height: 1.126 };
+
+// Terminal padding from settings().terminal_padding: a number (both axes) or
+// [vertical, horizontal], DESIGN px. Absent → zero; malformed → null (fail
+// loud). The terminal insets its text by this inside the pane, so chips must
+// be offset by it too.
+export function terminalPadding(p) {
+  if (p === undefined || p === null) return { v: 0, h: 0 };
+  if (typeof p === "number") return Number.isFinite(p) && p >= 0 ? { v: p, h: p } : null;
+  if (Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0)) {
+    return { v: p[0], h: p[1] };
+  }
+  return null;
+}
 
 // Layout nodes: size may be { px } or { weight }; padding may be a number or
 // [vertical, horizontal] (AGENTS.md "Properties any node can have").
@@ -160,8 +175,10 @@ export function gridRect(layoutObj, viewportD, font, cols, rows, insets = DEFAUL
   const right = num(ins.right) ?? DEFAULT_INSETS.right;
   const bottom = num(ins.bottom) ?? DEFAULT_INSETS.bottom;
 
-  const x = main.x + left;
-  const y = main.y + top;
+  const pad = terminalPadding(font && font.terminal_padding);
+  if (!pad) return null;
+  const x = main.x + left + pad.h;
+  const y = main.y + top + pad.v;
   const gw = c * cellW;
   const gh = r * cellH;
 
