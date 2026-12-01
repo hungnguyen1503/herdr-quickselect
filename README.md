@@ -32,7 +32,9 @@ single Enter an uppercase label asks for, and it never touches the agent.
   path, git sha, IPv4/IPv6, hex, 4+-digit number, `#rrggbb`, UUID, docker
   digest, diff `a/`/`b/` lines) plus Windows drive paths, UNC shares,
   `file.ext:line:col` diagnostics, MAC addresses, ISO date-times, clock
-  times, kernel uptime stamps, semver and `0x…UL` literals.
+  times, kernel uptime stamps, semver, `0x…UL` literals, and HERDR ids
+  (`<chief>.<worker>` names, run ids, `t…` terminal and `p…` pane ids). Resume
+  mode never offers HERDR ids: `omp --resume <worker>` would be meaningless.
 - **Token mode**: labels every identifier and number on the screen, so an
   omp session id — whatever shape it is — is one label away.
 - **One label per identical text**: repeated strings share a hint, ordered
@@ -96,7 +98,8 @@ Optional `~/.config/herdr-app/quickselect.json`; every option and default in
 | Option | Default | Values |
 |:---|:---|:---|
 | `alphabet` | `asdfqwerzxcvjklmiuopghtybn` | letters for labels |
-| `colors.labelFg` / `labelBg` | `#222436` / `#ffc777` | label chip |
+| `colors.labelFg` / `labelBg` | `#222436` / `#ffc777` | label chip (lit chips) |
+| `colors.matchFg` | `#c8d3f5` | label text of unlit chips and the typed label in the hint bar |
 | `colors.matchBg` | `#2d3f76` | match highlight (painted at ~44% alpha) |
 | `patterns.extra` | `[]` | JS regex strings appended to the structured set |
 | `resume.argv` | `["omp", "--resume"]` | command composed in token mode |

@@ -22,6 +22,15 @@ export function stripAnsi(text) {
 // 1–11: WezTerm built-in defaults documented in docs/design.md.
 // 12–20: the engineer's `quick_select_patterns` from dotfiles/wezterm/wezterm.lua,
 // translated Lua→JS verbatim (character classes identical).
+// HERDR worker, run, terminal and pane ids. Listed last in STRUCTURED so the
+// url/path patterns win equal spans; resume mode drops them (matchesForMode).
+export const HERDR = [
+  ["herdr-worker", /(?<![\w.-])[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:[A-Za-z0-9_]*-[A-Za-z0-9_-]*|[A-Za-z0-9_]{3,})(?![\w-]|\.[\w-])/],
+  ["herdr-run", /\b[A-Za-z0-9][A-Za-z0-9_-]*-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z\b/],
+  ["herdr-terminal", /(?<![\w-])t(?=[a-z0-9]*[0-9])[a-z0-9]{3,}(?![\w-])/],
+  ["herdr-pane", /(?<![\w-])p[0-9a-f]{16,}(?![\w-])/],
+];
+
 export const STRUCTURED = [
   ["url", /\bhttps?:\/\/\S+[\w/#-]/],
   ["unix-path", /(?:\/[A-Za-z0-9._-]+)+/],
@@ -43,6 +52,7 @@ export const STRUCTURED = [
   ["kstamp", /\[\s*[0-9]+\.[0-9]+\s*\]/],
   ["semver", /(?<![0-9])[0-9]+\.[0-9]+\.[0-9]+(?:[-+][\w.]+)?(?![\w-])/],
   ["hex-ul", /0[xX][0-9a-fA-F]+[uUlL]{0,3}(?![0-9A-Za-z])/],
+  ...HERDR,
 ];
 
 // Token mode (`ctrl-shift-q`): the two `CTRL|SHIFT q` patterns of wezterm.lua —
@@ -51,6 +61,20 @@ export const TOKENS = [
   ["ident", /[A-Za-z_][A-Za-z0-9_]*(?:[.\\/-][A-Za-z0-9_]+)*/],
   ["number", /[0-9]+(?:\.[0-9]+)*/],
 ];
+
+export function isHerdrId(text) {
+  return HERDR.some(([, re]) => {
+    const m = text.match(re);
+    return m !== null && m[0] === text;
+  });
+}
+
+// Matches for one mode. open: structured shapes. resume: every token, minus
+// HERDR ids, since `omp --resume <worker>` would be a nonsense command.
+export function matchesForMode(rows, mode, extras = []) {
+  if (mode === "resume") return findMatches(rows, TOKENS.concat(extras)).filter((m) => !isHerdrId(m.text));
+  return findMatches(rows, STRUCTURED.concat(extras));
+}
 
 // One row → non-overlapping, leftmost-longest matches:
 // [{ pattern, row, start, len, text }] (row filled by the caller via findMatches).

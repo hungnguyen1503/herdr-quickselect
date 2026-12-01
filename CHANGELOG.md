@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [1.1.2] - 2026-12-01
+
+### Fixed
+
+- Hint chips drew as solid amber blocks with no letter. The chip set
+  `line_height` to a bare number, which gpui reads as a multiplier, so the
+  line box grew to ~13x the font size and clipped the glyph out of the chip.
+  The line height is now 1; `chipText()` keeps the glyph line box inside the
+  chip box and is unit-tested at every `chipFontScale`.
+
+### Added
+
+- `colors.matchFg` (default `#c8d3f5`): text colour of unlit chips and of the
+  typed label in the hint bar. Lit chips keep `labelFg` / `labelBg`.
+- HERDR id patterns in the structured set (`ctrl-shift-space`): worker labels
+  `<chief>.<worker>`, run ids `<repo>-<YYYY>-<MM>-<DD>T<HH>-<MM>-<SS>-<ms>Z`,
+  terminal ids `t…` (must contain a digit), and pane ids `p` + 16+ hex digits.
+  Listed after the path patterns so paths never split into a worker match.
+
+### Changed
+
+- Resume mode (`ctrl-shift-q`) drops HERDR ids before labelling, so it never
+  pastes `omp --resume <worker>`.
+
 
 ## [1.1.1] - 2026-12-01
 

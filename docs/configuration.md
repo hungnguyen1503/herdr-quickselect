@@ -31,7 +31,7 @@ entries fall back to their default instead of breaking the mod.
 | `alphabet` | `asdfqwerzxcvjklmiuopghtybn` | Any string of distinct letters. One hint per character while the match count fits; two-character hints otherwise (26 letters give room for 702 hints). Lowercase is compared — you may type Shift or Caps. |
 | `colors.labelFg` | `#222436` | Text colour of the hint chip. |
 | `colors.labelBg` | `#ffc777` | Background colour of the hint chip. |
-| `colors.matchFg` | `#c8d3f5` | Text colour of a highlighted match. |
+| `colors.matchFg` | `#c8d3f5` | Text colour of unlit hint chips and of the typed label in the hint bar. Lit chips use `labelFg`. |
 | `colors.matchBg` | `#2d3f76` | Highlight rectangle behind/around the real glyphs (painted at ~44% alpha, so the terminal text shows through). |
 | `patterns.extra` | `[]` | JavaScript regex source strings, appended to the structured set for `ctrl-shift-space` **and** to the token set for `ctrl-shift-q`. Invalid regex strings are skipped. |
 | `resume.argv` | `["omp", "--resume"]` | Command composed in token mode; each entry is POSIX-quoted if needed, then the picked token is appended. |

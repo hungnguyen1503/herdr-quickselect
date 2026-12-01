@@ -6,7 +6,7 @@ import { DEFAULT_INSETS, DEFAULT_CELL_RATIOS } from "./geometry.js";
 
 export const DEFAULTS = {
   alphabet: DEFAULT_ALPHABET,
-  colors: { labelFg: "#222436", labelBg: "#ffc777", matchBg: "#2d3f76" },
+  colors: { labelFg: "#222436", labelBg: "#ffc777", matchBg: "#2d3f76", matchFg: "#c8d3f5" },
   patterns: { extra: [] },
   resume: { argv: ["omp", "--resume"], pressEnterOnUpper: true },
   insets: { ...DEFAULT_INSETS },
@@ -43,6 +43,7 @@ export function mergeConfig(raw) {
       labelFg: str(colors.labelFg, DEFAULTS.colors.labelFg),
       labelBg: str(colors.labelBg, DEFAULTS.colors.labelBg),
       matchBg: str(colors.matchBg, DEFAULTS.colors.matchBg),
+      matchFg: str(colors.matchFg, DEFAULTS.colors.matchFg),
     },
     patterns: {
       extra: Array.isArray(patterns.extra) ? patterns.extra.filter((x) => typeof x === "string") : [],

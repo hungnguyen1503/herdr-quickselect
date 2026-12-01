@@ -192,3 +192,10 @@ export function cellRect(g, row, col, len = 1) {
 export function chipRect(g, row, col, labelLen) {
   return cellRect(g, row, col, Math.max(1, labelLen));
 }
+
+// In-place chip text. gpui reads a bare line_height number as a MULTIPLIER, so
+// lineHeight 1 keeps the line box inside the chip; a px value there inflates the
+// box and clips the glyph out of view. The size is clamped to the cell height.
+export function chipText(cellH, scale) {
+  return { fontSize: Math.max(8, Math.min(cellH * scale, cellH)), lineHeight: 1 };
+}

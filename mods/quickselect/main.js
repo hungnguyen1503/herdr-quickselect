@@ -32,12 +32,12 @@ import {
   theme,
   settings,
 } from "herdr";
-import { STRUCTURED, TOKENS, stripAnsi, findMatches, uniqueTargets } from "./match.js";
+import { matchesForMode, stripAnsi, uniqueTargets } from "./match.js";
 import { assignLabels, Typing } from "./labels.js";
 import { parseScreen } from "./screen.js";
 import { mergeConfig, compileExtras } from "./config.js";
 import { buildResume } from "./resume.js";
-import { gridRect, cellRect, mainRect, mergeState } from "./geometry.js";
+import { gridRect, cellRect, mainRect, mergeState, chipText } from "./geometry.js";
 
 const HINTS = {
   open: "type a label to copy · UPPERCASE copies and pastes · Esc cancels",
@@ -214,8 +214,7 @@ export default class QuickSelect extends View {
     }
     const cfg = await this.loadConfig();
     const rows = screen.rows.map(stripAnsi);
-    const patterns = (mode === "resume" ? TOKENS : STRUCTURED).concat(compileExtras(cfg.patterns.extra));
-    const matches = findMatches(rows, patterns);
+    const matches = matchesForMode(rows, mode, compileExtras(cfg.patterns.extra));
     const targets = uniqueTargets(matches);
     if (!targets.length) {
       notify({ title: "Quick Select", body: "Nothing to select on this screen.", level: "warning" });
@@ -399,7 +398,7 @@ export default class QuickSelect extends View {
     const box = cellRect(g, m.row, m.start, m.len);
     const lit = !this.typing.buffer || this.typing.lit(m.label);
     const chip = cellRect(g, m.row, m.start, Math.max(1, m.label.length));
-    const fs = Math.max(8, g.cellH * (this.p.chipFontScale ?? 0.88));
+    const { fontSize: fs, lineHeight } = chipText(g.cellH, this.p.chipFontScale ?? 0.88);
     return [
       div()
         .id("hl" + m.row + ":" + m.start)
@@ -422,9 +421,9 @@ export default class QuickSelect extends View {
         .justify_center()
         .overflow_hidden()
         .text_size(fs)
-        .line_height(fs)
+        .line_height(lineHeight)
         .bg(lit ? c.labelBg : "#00000000")
-        .text_color(lit ? c.labelFg : t.muted)
+        .text_color(lit ? c.labelFg : c.matchFg)
         .child(m.label),
     ];
   }
@@ -500,7 +499,7 @@ export default class QuickSelect extends View {
           .gap(10)
           .bg(t.background + "e0")
           .child(
-            div().text_color(t.accent).font_semibold().text_size(fs).child("› " + (this.typing.buffer.toUpperCase() || " "))
+            div().text_color(this.p.colors.matchFg).font_semibold().text_size(fs).child("› " + (this.typing.buffer.toUpperCase() || " "))
           )
           .child(div().text_size(fs * 0.8).text_color(t.dim).child(HINTS[p.mode] ?? HINTS.open))
       );
