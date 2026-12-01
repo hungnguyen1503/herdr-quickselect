@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-01
+
+### Fixed
+
+- Terminal padding axes were swapped. Herdr's `settings().terminal_padding`
+  array is `[horizontal, vertical]`, but `terminalPadding()` read it as
+  `[vertical, horizontal]`. Measured on a live install: index 0 drives x,
+  index 1 drives y. The vertical total is now `DEFAULT_INSETS.top` (35.4) +
+  padding index 1 (12) = 47.4 design px; in 1.1.3 it was 35.4 + 14 = 49.4, so the
+  row origin moves up 2 design px. `DEFAULT_INSETS` is unchanged.
+
 ## [1.1.3] - 2026-12-01
 
 ### Fixed

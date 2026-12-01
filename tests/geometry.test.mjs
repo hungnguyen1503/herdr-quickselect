@@ -135,9 +135,9 @@ test("gridRect: cell size comes from the FONT, not from avail/cols", () => {
   // device pitch measured 9.0 -> design 8.18; row 17.0 -> 15.455
   assert.ok(Math.abs(g.cellW - 13.7273 * 0.596) < 1e-6);
   assert.ok(Math.abs(g.cellH - 13.7273 * 1.126) < 1e-6);
-  // origin: sidebar 430 + divider 1 + pad 8 + left inset 0 + padding h 12; tabs 34 + 8 + top 35.4 + padding v 14
-  assert.ok(Math.abs(g.x - 451) < 0.5);
-  assert.ok(Math.abs(g.y - 96.4) < 0.3, "y0 design must be 96.4 (measured), got " + g.y);
+  // origin: sidebar 430 + divider 1 + pad 8 + left inset 0 + padding h 14 (index 0); tabs 34 + 8 + top 35.4 + padding v 12 (index 1)
+  assert.ok(Math.abs(g.x - 453) < 0.5);
+  assert.ok(Math.abs(g.y - 94.4) < 0.3, "y0 design must be 94.4 (35.4 + padding index 1 = 12), got " + g.y);
 });
 
 test("gridRect: half-cell accuracy at the far column (v1.1 gutter regression)", () => {
@@ -208,8 +208,16 @@ test("gridRect: terminal_padding shifts the grid by its horizontal and vertical 
   const arr = gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: [14, 12] }, 146, 54);
   assert.ok(base && num && arr);
   assert.ok(Math.abs(num.x - base.x - 12) < 1e-9 && Math.abs(num.y - base.y - 12) < 1e-9, "number pads both axes");
-  assert.ok(Math.abs(arr.x - base.x - 12) < 1e-9, "[v,h] horizontal shifts x");
-  assert.ok(Math.abs(arr.y - base.y - 14) < 1e-9, "[v,h] vertical shifts y");
+  assert.ok(Math.abs(arr.x - base.x - 14) < 1e-9, "[h,v] horizontal (index 0) shifts x");
+  assert.ok(Math.abs(arr.y - base.y - 12) < 1e-9, "[h,v] vertical (index 1) shifts y");
+});
+
+test("gridRect: terminal_padding array order is [horizontal, vertical]", () => {
+  const base = gridRect(gridTree(), VP_DESIGN, FONT_NOPAD, 100, 54);
+  const p = gridRect(gridTree(), VP_DESIGN, { ...FONT_NOPAD, terminal_padding: [40, 8] }, 100, 54);
+  assert.ok(base && p);
+  assert.ok(Math.abs(p.x - base.x - 40) < 1e-9, "index 0 shifts x by 40");
+  assert.ok(Math.abs(p.y - base.y - 8) < 1e-9, "index 1 shifts y by 8");
 });
 
 test("gridRect: absent terminal_padding adds nothing; malformed padding fails loud", () => {

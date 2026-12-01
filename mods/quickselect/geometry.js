@@ -37,14 +37,15 @@ export const DEFAULT_INSETS = { left: 0, right: 12, top: 35.4, bottom: 0 };
 export const DEFAULT_CELL_RATIOS = { width: 0.596, height: 1.126 };
 
 // Terminal padding from settings().terminal_padding: a number (both axes) or
-// [vertical, horizontal], DESIGN px. Absent → zero; malformed → null (fail
+// [horizontal, vertical], DESIGN px. Absent → zero; malformed → null (fail
 // loud). The terminal insets its text by this inside the pane, so chips must
-// be offset by it too.
+// be offset by it too. Herdr's array order is measured: index 0 drives x,
+// index 1 drives y.
 export function terminalPadding(p) {
   if (p === undefined || p === null) return { v: 0, h: 0 };
   if (typeof p === "number") return Number.isFinite(p) && p >= 0 ? { v: p, h: p } : null;
   if (Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0)) {
-    return { v: p[0], h: p[1] };
+    return { h: p[0], v: p[1] };
   }
   return null;
 }
