@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { HERDR, STRUCTURED, isHerdrId, matchRow, matchesForMode } from "../mods/quickselect/match.js";
+import { HERDR, STRUCTURED, isHerdrId, matchLine, matchesForMode } from "../mods/quickselect/match.js";
 
 const named = (name) => HERDR.filter(([n]) => n === name);
-const texts = (name, row) => matchRow(row, named(name)).map((m) => m.text);
+const texts = (name, row) => matchLine(row, named(name)).map((m) => m.text);
 
 test("worker label <chief>.<worker> matches", () => {
   assert.deepEqual(texts("herdr-worker", "idle: bunny-chief-1.build-publish"), ["bunny-chief-1.build-publish"]);
@@ -26,13 +26,13 @@ test("pane id p[0-9a-f]{16,} matches", () => {
 });
 
 test("near-misses file.c and 1.2.3 match no HERDR pattern", () => {
-  assert.deepEqual(matchRow("file.c", HERDR), []);
-  assert.deepEqual(matchRow("1.2.3", HERDR), []);
-  assert.deepEqual(matchRow("1.2.3-rc1", HERDR), []);
+  assert.deepEqual(matchLine("file.c", HERDR), []);
+  assert.deepEqual(matchLine("1.2.3", HERDR), []);
+  assert.deepEqual(matchLine("1.2.3-rc1", HERDR), []);
 });
 
 test("a unix path is never split into a worker match", () => {
-  const ms = matchRow("/srv/bunny-chief-1.build-publish/out", STRUCTURED);
+  const ms = matchLine("/srv/bunny-chief-1.build-publish/out", STRUCTURED);
   assert.deepEqual(
     ms.map((m) => m.pattern),
     ["unix-path"]
@@ -46,7 +46,7 @@ test("isHerdrId is true only for a whole HERDR id", () => {
 });
 
 const SCREEN = [
-  "worker bunny-chief-1.build-publish run herdr-quickselect-2026-11-30T16-11-47-470Z pane p0123456789abcdef",
+  ["worker bunny-chief-1.build-publish run herdr-quickselect-2026-11-30T16-11-47-470Z pane p0123456789abcdef"],
 ];
 
 test("open mode labels worker, run and pane ids on the screen", () => {

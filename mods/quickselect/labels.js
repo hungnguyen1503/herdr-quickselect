@@ -8,6 +8,7 @@
 // texts: unique matched texts, bottom-of-screen first. Returns
 // [{ text, label }] in the same order; label index === array index.
 export function assignLabels(texts, alphabet) {
+  texts = texts.slice(0, capacity(alphabet)); // the rest go unlabelled
   const a = [...alphabet];
   if (!a.length) throw new Error("alphabet is empty");
   const out = [];
@@ -26,13 +27,13 @@ export function assignLabels(texts, alphabet) {
   for (let i = 0; n < texts.length && i < a.length; i++) {
     out.push({ text: texts[n++], label: a[i] + a[i] }); // doubles only when pairs run out
   }
-  if (out.length < texts.length) throw new Error("alphabet exhausted for " + texts.length + " matches");
   return out;
 }
 
+// Most targets one alphabet labels: every two-letter combination.
 export function capacity(alphabet) {
   const n = [...alphabet].length;
-  return n + n * (n - 1) + n;
+  return n * n;
 }
 
 // Typed-input state machine. `labels` is the array of lowercase label strings,

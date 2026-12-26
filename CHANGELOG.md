@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-26
+
+### Changed
+
+- **Labels moved into a picker dialog.** The focused terminal's visible rows
+  open in a dialog with a label in front of each match, replacing chips drawn
+  over the live terminal. It works in split tabs, zoomed panes, scrolled
+  history and at any font, zoom or window size. Terminal colours are not shown.
+- Needs Herdr desktop 0.1.21 (`terminalRows`).
+- Token mode keeps ids that start with a digit whole (omp session ids) and
+  matches non-English words.
+
+### Fixed
+
+- Keys typed right after the chord no longer reach the shell.
+- Labels no longer cover the first character of the text they name.
+- A value soft-wrapped over several rows is one match and copies in full.
+- Labels no longer land on the wrong text after wrapped or wide characters.
+- Non-English file names and URLs are copied whole.
+- Picking from a swapped-in terminal no longer raises a `pane.focus` error.
+  From a peek window the text is copied, not pasted into the pane behind it.
+
+### Removed
+
+- `quickselect.debug`, the "zoom it first", "scroll to the bottom" and "could
+  not locate the pane" refusals.
+- The `insets`, `cellWidthRatio` and `cellHeightRatio` settings (ignored if
+  present).
+
 ## [1.1.6] - 2026-12-01
 
 ### Fixed

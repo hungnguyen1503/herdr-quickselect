@@ -20,34 +20,36 @@ entries fall back to their default instead of breaking the mod.
     "argv": ["omp", "--resume"],
     "pressEnterOnUpper": true
   },
-  "insets": { "left": 0, "right": 12, "top": 35.4, "bottom": 0 },
-  "cellWidthRatio": 0.596,
-  "cellHeightRatio": 1.126
+  "chipFontScale": 0.88
 }
 ```
 
 | Option | Default | Values |
 |:---|:---|:---|
-| `alphabet` | `asdfqwerzxcvjklmiuopghtybn` | Any string of distinct letters. One hint per character while the match count fits; two-character hints otherwise (26 letters give room for 702 hints). Lowercase is compared — you may type Shift or Caps. |
-| `colors.labelFg` | `#222436` | Text colour of the hint chip. |
-| `colors.labelBg` | `#ffc777` | Background colour of the hint chip. |
-| `colors.matchFg` | `#c8d3f5` | Text colour of unlit hint chips and of the typed label in the hint bar. Lit chips use `labelFg`. |
-| `colors.matchBg` | `#2d3f76` | Highlight rectangle behind/around the real glyphs (painted at ~44% alpha, so the terminal text shows through). |
-| `patterns.extra` | `[]` | JavaScript regex source strings, appended to the structured set for `ctrl-shift-space` **and** to the token set for `ctrl-shift-q`. Invalid regex strings are skipped. |
+| `alphabet` | `asdfqwerzxcvjklmiuopghtybn` | Any string of distinct letters. One letter per label while the match count fits, two letters otherwise (26 letters give room for 676). Matches beyond that are counted in the picker's footer and left unlabelled. |
+| `colors.labelFg` / `labelBg` | `#222436` / `#ffc777` | Text and background of a label that still fits what you typed (all of them before the first letter). |
+| `colors.matchFg` / `matchBg` | `#c8d3f5` / `#2d3f76` | Text and background of a label ruled out by what you typed, and of the typed letters in the footer. `matchBg` also tints the matched text; give it as `#rrggbb`. |
+| `patterns.extra` | `[]` | JavaScript regex source strings, added to the structured set (`ctrl-shift-space`) **and** the token set (`ctrl-shift-q`). Invalid strings are skipped. |
 | `resume.argv` | `["omp", "--resume"]` | Command composed in token mode; each entry is POSIX-quoted if needed, then the picked token is appended. |
-| `resume.pressEnterOnUpper` | `true` | When false, an uppercase resume label still only pastes — Enter is never pressed. |
-| `insets.left` / `right` / `top` / `bottom` | `0` / `12` / `35.4` / `0` | DESIGN px. `left`/`top` offset the grid origin from the main block's top-left corner (pane-frame chrome above the terminal). The terminal's own padding from `settings().terminal_padding` (number, or `[horizontal, vertical]`) is added automatically on top of `left`/`top`; it is not configured here. `right`/`bottom` are far-edge margins used only by the staleness guard. If chips sit a constant distance off, adjust `left`/`top`. |
-| `cellWidthRatio` / `cellHeightRatio` | `0.596` / `1.126` | Seed for the cell pitch, as a share of `font_size` (design px). The pitch itself is **derived** at open time: the terminal lays cells on integer device px, so the grid solves the one integer pitch that fits `cols`/`rows` into the pane's content span (`floor(span / pitch) == cols`) and the ratio only breaks ties or applies when no integer fits. A wrong ratio therefore no longer drifts the chips; if the pitch cannot be derived, Quick Select refuses instead of drawing at a guess. Calibrated for the bundled Caskaydia Cove Nerd Font. |
-| `chipFontScale` | `0.88` | Hint-label text size as a share of the cell height. 1.0 fills the cell; the default matches the calibrated machine's rendered terminal text. |
+| `resume.pressEnterOnUpper` | `true` | When false, an uppercase resume label only pastes. |
+| `chipFontScale` | `0.88` | Label text size relative to the picker's text (0.4–2). |
+
+The picker uses the terminal's `font_family` and `font_size` from Herdr's
+settings, shrinking the size to fit the dialog.
+
+`insets`, `cellWidthRatio` and `cellHeightRatio` from 1.x placed chips over the
+terminal by pixel arithmetic. They are ignored since 2.0 and can be deleted.
 
 ## Semantics
 
-- **UPPERCASE** means every letter of the hint typed while Shift/Caps was
-  down (`AA`, not `Aa`). It decides copy-vs-paste in structured mode and
+- **UPPERCASE** means every letter of the label typed with Shift or Caps Lock
+  (`AA`, not `Aa`). It decides copy-vs-paste in structured mode and
   paste-vs-submit in resume mode.
-- Identical texts on the screen share one hint. Hints are ordered with the
-  match nearest the bottom of the visible screen first.
-- A wrong prefix dims the non-matching chips instead of firing anything;
-  Backspace removes typed letters. `Esc` closes without acting.
-- The overlay acts on the terminal that was focused when it opened, even if
-  focus moved while you were typing.
+- Identical texts share one label. Labels are ordered with the match nearest the
+  bottom of the visible screen first.
+- A letter that fits no label dims them all until Backspace removes it; letters
+  outside `alphabet` are ignored.
+  `Esc`, `ctrl-c`, `ctrl-g` or the opening chord close without acting.
+- The action goes to the terminal that was focused when the picker opened.
+- The picker shows the screen as it was when it opened; later output is not
+  added.

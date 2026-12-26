@@ -138,8 +138,7 @@ MATCH_BG = "#2d3f76"
 
 
 def draw_hint_boxes(draw, scene, cell, chrome_h, pad):
-    """Match highlights UNDER the text: the translucent fill the real overlay
-    lets the glyphs show through, so in the GIF the text is drawn on top."""
+    """Match highlights under the text."""
     cw, lh = cell
     for hint in scene.get("hints", []):
         if bool(hint.get("dim")):
@@ -155,7 +154,7 @@ def draw_hint_boxes(draw, scene, cell, chrome_h, pad):
 
 
 def draw_hint_chips(draw, scene, font, cell, chrome_h, pad):
-    """Label chips OVER the text (the chip cell is covered by design)."""
+    """Label chips, in the cell the spec leaves blank before each match."""
     cw, lh = cell
     for hint in scene.get("hints", []):
         label = str(hint.get("label", ""))
@@ -167,9 +166,9 @@ def draw_hint_chips(draw, scene, font, cell, chrome_h, pad):
         dim = bool(hint.get("dim"))
         w = len(label) * cw
         if not dim:
-            draw.rectangle([x0, y0, x0 + w - 1, y0 + lh - 1], fill=LABEL_BG)
+            draw.rectangle([x0 - 2, y0, x0 + w, y0 + lh - 1], fill=LABEL_BG)
         y_text = y0 + max(0, (lh - font.size) // 2 - 1)
-        draw.text((x0 + 1, y_text), label, font=font, fill=LABEL_FG if not dim else C["dim"])
+        draw.text((x0, y_text), label, font=font, fill=LABEL_FG if not dim else C["dim"])
 
 
 def render_frame(spec: dict, scene: dict, font, cell: tuple[int, int]) -> Image.Image:

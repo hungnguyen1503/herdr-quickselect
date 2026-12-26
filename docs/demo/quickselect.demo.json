@@ -1,7 +1,7 @@
 {
   "title": "quick select",
-  "cols": 78,
-  "rows": 18,
+  "cols": 80,
+  "rows": 10,
   "fontPx": 15,
   "stepMs": 150,
   "scenes": [
@@ -12,50 +12,49 @@
         "error[E0308]: mismatched types",
         "  --> src/parser.cpp:42:7",
         "help: see https://rustc.example/E0308",
-        "note: image sha256:1234abcd...5678def0",
-        "",
-        "# the live terminal - nothing drawn yet"
+        "note: built from commit 9f8e7d6c5b4a",
+        "$ "
       ],
       "hold": 10
     },
     {
       "lines": [
         "$ cargo build --release",
-        "   Compiling demo v1.2.3-rc1",
+        "   Compiling demo  v1.2.3-rc1",
         "error[E0308]: mismatched types",
-        "  --> src/parser.cpp:42:7",
-        "help: see https://rustc.example/E0308",
-        "note: image sha256:1234abcd...5678def0",
-        "# ctrl-shift-space: chips land on the real text, bottom rows first",
-        "›   type a label to copy · UPPERCASE copies and pastes · Esc cancels"
+        "  -->  src/parser.cpp:42:7",
+        "help: see  https://rustc.example/E0308",
+        "note: built from commit  9f8e7d6c5b4a",
+        "",
+        "› Copy  type a label to copy · UPPERCASE copies and pastes · Esc cancels"
       ],
       "hints": [
         {
           "row": 1,
-          "col": 19,
-          "len": 9,
+          "col": 18,
+          "len": 11,
+          "label": "f"
+        },
+        {
+          "row": 3,
+          "col": 6,
+          "len": 20,
           "label": "d"
         },
         {
-          "row": 3,
-          "col": 6,
-          "len": 19,
-          "label": "c"
-        },
-        {
           "row": 4,
           "col": 10,
-          "len": 27,
-          "label": "b"
+          "len": 28,
+          "label": "s"
         },
         {
           "row": 5,
-          "col": 12,
-          "len": 26,
+          "col": 24,
+          "len": 13,
           "label": "a"
         }
       ],
-      "hold": 14
+      "hold": 18
     },
     {
       "lines": [
@@ -64,127 +63,91 @@
         "error[E0308]: mismatched types",
         "  --> src/parser.cpp:42:7",
         "help: see https://rustc.example/E0308",
-        "note: image sha256:1234abcd...5678def0",
-        "# B - all caps - copies the URL and pastes it; a lowercase label",
-        "› B  type a label to copy · UPPERCASE copies and pastes · Esc cancels"
-      ],
-      "hints": [
-        {
-          "row": 1,
-          "col": 19,
-          "len": 9,
-          "label": "d",
-          "dim": true
-        },
-        {
-          "row": 3,
-          "col": 6,
-          "len": 19,
-          "label": "c",
-          "dim": true
-        },
-        {
-          "row": 4,
-          "col": 10,
-          "len": 27,
-          "label": "b"
-        },
-        {
-          "row": 5,
-          "col": 12,
-          "len": 26,
-          "label": "a",
-          "dim": true
-        }
-      ],
-      "hold": 14
-    },
-    {
-      "lines": [
-        "$ cargo build --release",
-        "error[E0308]: mismatched types",
-        "  --> src/parser.cpp:42:7",
+        "note: built from commit 9f8e7d6c5b4a",
         "$ ",
         "",
-        "# B (uppercase hint) copied the URL and pasted it at the prompt",
-        "# a lowercase hint would have stopped at the clipboard"
+        "# S (uppercase) copied the URL and pasted it at the prompt"
       ],
-      "hold": 18,
       "type": {
-        "line": 3,
+        "line": 6,
         "text": "https://rustc.example/E0308"
-      }
+      },
+      "hold": 22
     },
     {
       "lines": [
-        "$ omp sessions",
-        "a1b2c3d4  auth flow   2h ago",
-        "e5f6a7b8  parser fix  3d ago",
-        "›   type a label to paste \"omp --resume …\" · UPPERCASE also presses Enter",
+        "$  omp  sessions",
+        " a1b2c3d4   auth  flow",
+        " e5f6a7b8   parser  fix",
         "",
-        "# ctrl-shift-q: token mode labels every word and number"
+        "› Resume  type a label to paste \"omp --resume …\" · UPPERCASE also presses Enter"
       ],
       "hints": [
         {
-          "row": 2,
-          "col": 0,
-          "len": 8,
-          "label": "a"
-        },
-        {
-          "row": 2,
-          "col": 10,
-          "len": 6,
-          "label": "b"
-        },
-        {
-          "row": 2,
-          "col": 17,
-          "len": 3,
-          "label": "c"
-        },
-        {
-          "row": 2,
-          "col": 22,
-          "len": 1,
-          "label": "d"
-        },
-        {
-          "row": 1,
-          "col": 0,
-          "len": 8,
+          "row": 0,
+          "col": 2,
+          "len": 4,
           "label": "e"
         },
         {
+          "row": 0,
+          "col": 7,
+          "len": 9,
+          "label": "r"
+        },
+        {
           "row": 1,
-          "col": 10,
-          "len": 4,
+          "col": 0,
+          "len": 9,
           "label": "f"
         },
         {
           "row": 1,
-          "col": 15,
+          "col": 11,
+          "len": 5,
+          "label": "q"
+        },
+        {
+          "row": 1,
+          "col": 17,
+          "len": 5,
+          "label": "w"
+        },
+        {
+          "row": 2,
+          "col": 0,
+          "len": 9,
+          "label": "a"
+        },
+        {
+          "row": 2,
+          "col": 11,
+          "len": 7,
+          "label": "s"
+        },
+        {
+          "row": 2,
+          "col": 19,
           "len": 4,
-          "label": "g"
+          "label": "d"
         }
       ],
-      "hold": 14
+      "hold": 18
     },
     {
       "lines": [
         "$ omp sessions",
-        "a1b2c3d4  auth flow   2h ago",
-        "e5f6a7b8  parser fix  3d ago",
+        "a1b2c3d4  auth flow",
+        "e5f6a7b8  parser fix",
         "$ ",
-        "resuming a1b2c3d4 ...",
         "",
-        "# UPPERCASE label: pastes and hits Enter in one go"
+        "# F (uppercase) pasted and submitted omp --resume"
       ],
-      "hold": 20,
       "type": {
         "line": 3,
         "text": "omp --resume a1b2c3d4"
-      }
+      },
+      "hold": 22
     }
   ]
 }
