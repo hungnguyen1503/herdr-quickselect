@@ -1,9 +1,10 @@
-// Overlay keyboard classification, keybinding resolution, and sink claim dedupe.
+// Picker keyboard classification and keybinding resolution.
 // Pure and dependency-free for Node unit tests.
 
 export const DEFAULT_OPEN_CHORD = "ctrl-shift-space";
 export const DEFAULT_RESUME_CHORD = "ctrl-shift-q";
-export const CLAIM_WINDOW_MS = 80;
+export const OPEN_ACTION = "mod.open:quickselect";
+export const RESUME_ACTION = "mod.open:quickselect-resume";
 
 const MODIFIER_KEYS = new Set([
   "shift",
@@ -53,8 +54,8 @@ export function resolveBindings(entries) {
   for (const entry of entries) {
     if (!entry || typeof entry.keys !== "string" || !entry.keys) continue;
     const stroke = entry.keys.toLowerCase();
-    if (entry.action === "quickselect.open") openChords.add(stroke);
-    else if (entry.action === "quickselect.resume") resumeChords.add(stroke);
+    if (entry.action === OPEN_ACTION) openChords.add(stroke);
+    else if (entry.action === RESUME_ACTION) resumeChords.add(stroke);
   }
   return { openChords, resumeChords };
 }
@@ -81,18 +82,4 @@ export function classifyOverlayKey(e, openChords, resumeChords) {
   const ch = typeof e?.key_char === "string" && e.key_char.length === 1 ? e.key_char : null;
   if (ch) return { kind: "char", ch };
   return { kind: "pass", stroke };
-}
-
-export function shouldClaim(prev, command, now, windowMs = CLAIM_WINDOW_MS) {
-  if (
-    prev &&
-    typeof prev === "object" &&
-    prev.cmd === command &&
-    typeof prev.at === "number" &&
-    now >= prev.at &&
-    now - prev.at < windowMs
-  ) {
-    return false;
-  }
-  return true;
 }

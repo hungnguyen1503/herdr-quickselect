@@ -1,20 +1,19 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "place": "none",
   "title": "Quick Select",
-  "overlay": { "kind": "dialog" },
+  "overlay": {
+    "kind": "dialog",
+    "width": 0.92,
+    "layout": { "type": "column", "children": [{ "type": "block", "content": { "mod": "quickselect", "props": { "mode": "open" } } }] }
+  },
   "palette": [
     {
       "title": "Quick Select: Copy From Screen",
-      "command": "quickselect.open",
+      "command": "mod.open",
+      "args": { "name": "quickselect" },
       "about": "Label structured matches (URLs, paths, shas, hashes) on the focused terminal; type a label to copy it, the label in uppercase to copy and paste",
       "words": "quick select copy url path sha clipboard"
-    },
-    {
-      "title": "Quick Select: Resume Session",
-      "command": "quickselect.resume",
-      "about": "Label every word and number on the focused terminal and paste \"omp --resume <token>\" at the prompt; the label in uppercase also presses Enter",
-      "words": "quick select resume omp token session"
     }
   ]
 }

@@ -1,4 +1,4 @@
-// Overlay key handling, chord resolution, and claim dedupe unit tests.
+// Picker key handling and chord resolution unit tests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -8,7 +8,6 @@ import {
   normalizeStroke,
   resolveBindings,
   classifyOverlayKey,
-  shouldClaim,
 } from "../mods/quickselect/keys.js";
 
 test("normalizeStroke uses keystroke when present and builds fallback from modifiers", () => {
@@ -22,8 +21,8 @@ test("normalizeStroke uses keystroke when present and builds fallback from modif
 
 test("resolveBindings keeps defaults and merges custom keys() entries", () => {
   const { openChords, resumeChords } = resolveBindings([
-    { section: "terminal", keys: "alt-space", action: "quickselect.open" },
-    { section: "global", keys: "ctrl-shift-y", action: "quickselect.resume" },
+    { section: "terminal", keys: "alt-space", action: "mod.open:quickselect" },
+    { section: "global", keys: "ctrl-shift-y", action: "mod.open:quickselect-resume" },
     { section: "terminal", keys: "ctrl-c", action: "terminal.copy" },
   ]);
   assert.ok(openChords.has(DEFAULT_OPEN_CHORD));
@@ -124,14 +123,4 @@ test("classifyOverlayKey handles cancel, toggle/mode-switch, modifiers, and typi
     classifyOverlayKey({ key: "backspace", keystroke: "backspace", modifiers: {} }, openChords, resumeChords),
     { kind: "backspace" }
   );
-});
-
-test("shouldClaim dedupes same command in tight window but allows mode switches and rapid reopen", () => {
-  const t0 = 1_000_000;
-  assert.equal(shouldClaim(null, "open", t0), true);
-  assert.equal(shouldClaim({ cmd: "open", at: t0 }, "open", t0 + 10), false);
-  assert.equal(shouldClaim({ cmd: "open", at: t0 }, "resume", t0 + 10), true);
-  assert.equal(shouldClaim({ cmd: "open", at: t0 }, "open", t0 + 100), true);
-  // Legacy string claim value from older versions does not block
-  assert.equal(shouldClaim("open:12345", "open", t0), true);
 });

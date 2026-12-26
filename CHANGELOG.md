@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-26
+
+### Changed
+
+- **Rebind the keys** to `mod.open:quickselect` and
+  `mod.open:quickselect-resume`, and copy the new `mods/quickselect-resume`
+  folder beside `mods/quickselect`. The `quickselect.*` commands are gone.
+- No layout block is needed any more.
+- The dialog has a fixed height.
+
+### Fixed
+
+- Keys typed right after the chord no longer reach the shell. 2.0.0 still
+  leaked keys typed within a few milliseconds.
+- Pressing the chord again right after a pick or a cancel reopens Quick Select
+  with the keys typed since. Before, the closing dialog swallowed the chord, and
+  on a slow frame a key could reach the shell.
+- A copy that lost the clipboard to another program is retried. If it stays
+  busy, a toast says nothing was copied and nothing is pasted. Before, the
+  dialog closed without a word.
+
 ## [2.0.0] - 2026-12-26
 
 ### Changed
@@ -21,7 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Keys typed right after the chord no longer reach the shell.
 - Labels no longer cover the first character of the text they name.
 - A value soft-wrapped over several rows is one match and copies in full.
 - Labels no longer land on the wrong text after wrapped or wide characters.

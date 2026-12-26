@@ -1,0 +1,19 @@
+{
+  "version": "2.1.0",
+  "place": "none",
+  "title": "Quick Select: Resume",
+  "overlay": {
+    "kind": "dialog",
+    "width": 0.92,
+    "layout": { "type": "column", "children": [{ "type": "block", "content": { "mod": "quickselect", "props": { "mode": "resume" } } }] }
+  },
+  "palette": [
+    {
+      "title": "Quick Select: Resume Session",
+      "command": "mod.open",
+      "args": { "name": "quickselect-resume" },
+      "about": "Label every word and number on the focused terminal and paste \"omp --resume <token>\" at the prompt; the label in uppercase also presses Enter",
+      "words": "quick select resume omp token session"
+    }
+  ]
+}

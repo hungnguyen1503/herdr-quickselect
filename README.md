@@ -55,43 +55,47 @@ single Enter an uppercase label asks for, and it never touches the agent.
 
 ## Install
 
-Copy the payload into your Herdr app home:
+Copy both folders into your Herdr app home:
 
 ```bash
 mkdir -p ~/.config/herdr-app/mods
-cp -R mods/quickselect ~/.config/herdr-app/mods/
+cp -R mods/quickselect mods/quickselect-resume ~/.config/herdr-app/mods/
 ```
 
 Upgrading: first move the old `mods/quickselect` folder somewhere outside
 `mods/` (keep it to roll back), then copy.
 
 Add the two bindings to the `terminal` section of
-`~/.config/herdr-app/keys.json`, and name the mod with a zero-height sink
-block in the layout you use (`layouts/<name>.json`), which is what receives
-the key commands:
+`~/.config/herdr-app/keys.json`:
 
 ```json
-{ "id": "quickselect", "type": "block", "content": { "mod": "quickselect" },
-  "size": { "px": 0 }, "min": 0 }
+"ctrl-shift-space": "mod.open:quickselect",
+"ctrl-shift-q": "mod.open:quickselect-resume"
 ```
 
-Saving both files reloads the mods in place; verify with:
+Saving applies them in place; no layout change is needed. Verify with:
 
 ```bash
 herdr-app check mods/quickselect
+herdr-app check mods/quickselect-resume
 ```
 
 > [!IMPORTANT]
-> The layout block is not optional. A `place: "none"` mod only runs where a
-> block names it — without the sink the two keys do nothing at all.
+> Bind the keys to `mod.open:…` exactly. Herdr opens the dialog inside that key
+> press, so nothing typed right after it can reach your shell.
+>
+> Upgrading from 1.x or 2.0: replace the `quickselect.open` and
+> `quickselect.resume` bindings. The `quickselect` layout block those versions
+> needed can be removed.
 
 ## Keys
 
 | Key | Command | Result |
 |:--|:--|:--|
-| `ctrl-shift-space` | `quickselect.open` | Label structured matches; type a label to **copy**, uppercase to copy **and paste** |
-| `ctrl-shift-q` | `quickselect.resume` | Label tokens; type a label to copy and paste `omp --resume <token>`, uppercase pastes and presses **Enter** |
+| `ctrl-shift-space` | `mod.open:quickselect` | Label structured matches; type a label to **copy**, uppercase to copy **and paste** |
+| `ctrl-shift-q` | `mod.open:quickselect-resume` | Label tokens; type a label to copy and paste `omp --resume <token>`, uppercase pastes and presses **Enter** |
 | `Esc` / `ctrl-c` / `ctrl-g` | — | close without doing anything |
+| the same key again | — | close; the other key switches mode in place |
 | `Backspace` | — | remove a typed label letter |
 
 Both keys are also command-palette entries (`Quick Select: Copy From Screen`,
@@ -120,14 +124,16 @@ herdr-app commands | grep -i paste
 hc ls --json
 ```
 
-- **Nothing happens on the key.** The active layout has no `quickselect` sink
-  block, or the binding is not in the `terminal` section (it only fires while a
-  terminal has focus). Check `layouts/<active layout>.json`, not just one layout.
+- **Nothing happens on the key.** A mod folder is missing from `mods/`
+  (resume mode needs both), or the binding is not `mod.open:…` in the
+  `terminal` section (it only fires while a terminal has focus).
 - **The mod does not load.** `terminalRows` needs Herdr desktop 0.1.21.
 - **"No terminal has focus." toast.** The key was run from the palette or a
   menu while a mod held focus; click into the terminal and press again.
 - **"Copied, not pasted" toast.** The text was picked from a peek or preview
   window, which a mod cannot paste into. It is on the clipboard.
+- **"Clipboard busy" toast.** Another program held the clipboard, so nothing was
+  copied or pasted. Pick again.
 - **Only a few labels on a busy screen.** The structured set is deliberately
   conservative — use `ctrl-shift-q` token mode, or add `patterns.extra`.
 - **Small text in the picker.** A wide terminal is shrunk to fit the dialog
@@ -140,7 +146,7 @@ hc ls --json
 
 ```bash
 npm test                        # node --test, pure helpers, no deps
-herdr-app check mods/quickselect  # manifest + init gate (silent under checking())
+npm run check                   # demo gif + `herdr-app check` of both folders
 python scripts/make_demo_gif.py --spec docs/demo/quickselect.demo.json --out docs/demo/quickselect.gif
 ```
 

@@ -1,21 +1,23 @@
 // Quick Select — WezTerm-style screen picking for Herdr.
 //
-// One mod, two copies:
-//   * the sink (a zero-height layout block, place:"none") receives
-//     `quickselect.open` / `quickselect.resume`, captures the focused
-//     terminal's visible rows, and opens a dialog. Nothing is awaited between
-//     the command and the dialog, so the keys typed next do not reach the
-//     terminal;
-//   * the dialog copy draws those rows with a label in front of every match,
-//     takes the keyboard, and copies or pastes the chosen text into the
-//     terminal it was captured from.
-// Positions come from the captured text itself, so splits, zoom, fonts, wrapped
-// lines and wide characters need no pixel arithmetic.
+// The keys run Herdr's own `mod.open`, which creates this dialog inside the
+// chord's key dispatch: it holds the keyboard before the next key is read, so
+// nothing typed after the chord can reach the terminal. Never route the chord
+// through a mod command (`nextCommand()`): that arrives later, and keys typed
+// meanwhile go to the shell.
+//
+// The dialog reads the focused terminal's visible rows while loading, draws
+// them with a label in front of every match, and copies or pastes the chosen
+// text into the terminal it was captured from. Positions come from the captured
+// text itself, so splits, zoom, fonts, wrapped lines and wide characters need
+// no pixel arithmetic.
+//
+// mod.json (here and in ../quickselect-resume) opens this view with
+// `props.mode` through an overlay layout; `props.overlay` is the dialog's id.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   props,
-  openOverlay,
   closeOverlay,
   focused,
   panes,
@@ -25,8 +27,6 @@ import {
   notify,
   run,
   shared,
-  setShared,
-  nextCommand,
   checking,
   appHome,
   readTextFile,
@@ -39,19 +39,26 @@ import { matchesForMode, uniqueTargets } from "./match.js";
 import { assignLabels, capacity, Typing } from "./labels.js";
 import { mergeConfig, compileExtras } from "./config.js";
 import { buildResume } from "./resume.js";
-import { resolveBindings, classifyOverlayKey, shouldClaim } from "./keys.js";
+import { resolveBindings, classifyOverlayKey, OPEN_ACTION, RESUME_ACTION } from "./keys.js";
 
 let keysBound = false;
+// Herdr runs a close later, so keys already typed can still land on the closing
+// dialog. An open chord there queues its dialog behind the close, and everything
+// typed since is that dialog's input.
+let handoff = null;
 
 const HINTS = {
   open: "type a label to copy · UPPERCASE copies and pastes · Esc cancels",
   resume: 'type a label to paste "omp --resume …" · UPPERCASE also presses Enter',
 };
 const TITLES = { open: "Copy", resume: "Resume" };
-const DIALOG_WIDTH = 0.92; // share of the window
-const DIALOG_HEIGHT = 0.85; // the app's dialog height limit
+// The dialog's share of the window, as in mod.json's overlay.
+const DIALOG_WIDTH = 0.92;
+const DIALOG_HEIGHT = 0.85;
 const PAD = 12;
 const FOOTER = 30;
+const COPY_RETRIES = 5;
+const COPY_RETRY_MS = 20;
 
 const warn = (body) => notify({ title: "Quick Select", body, level: "warning" });
 
@@ -69,15 +76,11 @@ async function loadConfig() {
   return mergeConfig(null);
 }
 
-function closeOpenDialog() {
-  const id = shared("quickselect.overlayId");
-  if (typeof id !== "string") return;
-  setShared("quickselect.overlayId", null);
-  try {
-    closeOverlay(id);
-  } catch {
-    // already gone
-  }
+// Windows lets one program hold the clipboard at a time, and GPUI drops a write
+// that loses, silently. Only reading it back tells.
+function copied(text, cx) {
+  cx.write_to_clipboard(text);
+  return cx.read_from_clipboard() === text;
 }
 
 // The focused terminal's visible lines, read synchronously.
@@ -99,66 +102,13 @@ function capture() {
 export default class QuickSelect extends View {
   init(_props, cx) {
     this.p = props() ?? {};
-    if (this.p.overlay) this.initDialog(cx);
-    else if (!checking()) {
-      cx.spawn(async () => {
-        for (;;) {
-          const command = await nextCommand();
-          if (command) this.handle(String(command));
-        }
-      });
-    }
-  }
-
-  async close() {
-    if (this.p.overlay && shared("quickselect.overlayId") === this.p.overlay) setShared("quickselect.overlayId", null);
-  }
-
-  // ---------- sink ----------
-
-  handle(command) {
-    if (command === "close") {
-      closeOpenDialog();
-      return;
-    }
-    if (command.endsWith("paste")) return this.paste();
-    // Several shown copies each hear one key press; only one acts on it.
-    const now = Date.now();
-    if (!shouldClaim(shared("quickselect.claim"), command, now)) return;
-    setShared("quickselect.claim", { cmd: command, at: now });
-    const captured = capture();
-    if (!captured) return;
-    closeOpenDialog();
-    openOverlay({
-      mod: "quickselect",
-      kind: "dialog",
-      width: DIALOG_WIDTH,
-      props: { mode: command.endsWith("resume") ? "resume" : "open", ...captured },
-    });
-  }
-
-  // Sent by the dialog after it closed. terminal.paste goes to whatever holds
-  // the keyboard, so make sure that is where the text was captured from.
-  paste() {
-    const terminal = shared("quickselect.paste");
-    if (typeof terminal !== "string") return; // another copy took it
-    setShared("quickselect.paste", null);
-    const at = focused();
-    if ((at?.shown ?? at?.terminal) !== terminal) {
-      // Focus moved while the dialog was open, or a peek or preview had it.
-      if (!panes().some((p) => p.terminal === terminal)) return warn("Copied, not pasted: use your paste key in that view.");
-      run("pane.focus", { terminal });
-    }
-    run("terminal.paste");
-  }
-
-  // ---------- dialog ----------
-
-  initDialog(cx) {
-    setShared("quickselect.overlayId", this.p.overlay);
     this.mode = this.p.mode === "resume" ? "resume" : "open";
     this.done = false;
+    this.copying = false;
     this.cfg = null;
+    this.screen = null;
+    // Only mod.open makes a dialog; `herdr-app check` and a layout block do not.
+    if (!this.p.overlay) return;
     this.scroll = ScrollHandle.new();
     const chords = resolveBindings(checking() ? [] : keys());
     this.openChords = chords.openChords;
@@ -178,19 +128,22 @@ export default class QuickSelect extends View {
     }
     this.h = cx.focus_handle();
     this.h.focus();
-    this.queued = []; // label keys typed before the config is read
+    this.queued = handoff ?? []; // keys waiting for the labels
+    handoff = null;
+    this.screen = checking() ? null : capture();
+    if (!this.screen) return this.dismiss();
     cx.spawn(async (spawnCx) => {
       this.cfg = await loadConfig();
       if (this.done) return;
       this.label();
-      for (const act of this.queued) this.type(act, spawnCx);
+      this.replay(spawnCx);
       spawnCx.notify();
     });
   }
 
   // Matches and labels for the current mode over the captured lines.
   label() {
-    const { lines } = this.p;
+    const { lines } = this.screen;
     const cfg = this.cfg;
     const found = matchesForMode(lines, this.mode, compileExtras(cfg.patterns.extra));
     const unique = uniqueTargets(found);
@@ -222,7 +175,7 @@ export default class QuickSelect extends View {
       }
     });
     this.rows = rows;
-    this.cols = this.p.cols + extra;
+    this.cols = this.screen.cols + extra;
     this.scroll.scroll_to_item(rows - 1); // newest output first in view
   }
 
@@ -231,7 +184,6 @@ export default class QuickSelect extends View {
     if (this.done) return false;
     this.done = true;
     closeOverlay(this.p.overlay);
-    setShared("quickselect.overlayId", null);
     return true;
   }
 
@@ -242,42 +194,90 @@ export default class QuickSelect extends View {
     if (this.cfg) this.label();
   }
 
-  // Close first, then act on the terminal the text was captured from.
+  // Act on the terminal the text was captured from.
   fire(target, upper, cx) {
-    if (!this.dismiss()) return;
-    const { terminal } = this.p;
+    const { terminal } = this.screen;
     let text = target.text;
     if (this.mode === "resume") {
       text = buildResume(this.cfg.resume.argv, target.text);
       if (upper && this.cfg.resume.pressEnterOnUpper) {
         // `hc send` pastes and presses Enter; the clipboard is left alone.
+        if (!this.dismiss()) return;
         hc(["send", terminal, text])
           .then((r) => r.code !== 0 && warn("Could not send to the terminal."))
           .catch(() => warn("Could not send to the terminal."));
         return;
       }
     }
-    cx.write_to_clipboard(text);
-    if (this.mode === "resume" || upper) {
-      setShared("quickselect.paste", terminal);
-      run("quickselect.paste");
+    const paste = this.mode === "resume" || upper;
+    // Nothing is pasted unless the clipboard really holds the text: a paste
+    // would otherwise send the shell whatever was there before.
+    const finish = () => {
+      if (this.dismiss() && paste) this.paste(terminal);
+      this.replay(cx);
+    };
+    if (copied(text, cx)) return finish();
+    // Busy: stay open, so the keyboard stays here, and try again shortly.
+    this.copying = true;
+    cx.spawn(async (spawnCx) => {
+      for (let i = 0; i < COPY_RETRIES; i++) {
+        await spawnCx.sleep(COPY_RETRY_MS);
+        if (this.done) return; // cancelled meanwhile
+        if (copied(text, spawnCx)) return finish();
+      }
+      if (this.dismiss()) warn("Clipboard busy: nothing copied. Try again.");
+      this.replay(spawnCx);
+    });
+  }
+
+  // terminal.paste goes to whatever holds the keyboard, so make sure that is
+  // where the text was captured from. Herdr runs these after the close above.
+  paste(terminal) {
+    const at = focused();
+    if ((at?.shown ?? at?.terminal) !== terminal) {
+      // Focus moved while the dialog was open, or a peek or preview had it.
+      if (!panes().some((p) => p.terminal === terminal)) return warn("Copied, not pasted: use your paste key in that view.");
+      run("pane.focus", { terminal });
     }
+    run("terminal.paste");
   }
 
   key(e, cx) {
     const act = classifyOverlayKey(e, this.openChords, this.resumeChords);
-    if (act.kind === "ignore" || act.kind === "pass") return;
+    const ours = act.kind !== "ignore" && act.kind !== "pass";
+    // A closing dialog still holds the keyboard: nothing typed there falls through.
+    if (!ours && !this.done) return;
     cx.stop_propagation();
+    if (ours) this.act(act, cx);
+  }
+
+  act(act, cx) {
+    if (this.done) return this.late(act);
     if (act.kind === "cancel") return this.dismiss();
+    // Until labels exist, and while a copy is retried, keys wait their turn.
+    // A chord with nothing ahead of it closes or switches the loading dialog.
+    if (this.copying || (!this.typing && (act.kind !== "mode" || this.queued.length))) return this.queued.push(act);
     if (act.kind === "mode") this.switchMode(act.mode);
-    else if (!this.typing) this.queued.push(act);
     else this.type(act, cx);
     cx.notify();
   }
 
+  replay(cx) {
+    for (const act of this.queued.splice(0)) this.act(act, cx);
+  }
+
+  // A key for a dialog that is already closing. Without a chord before it, it
+  // was typed after a pick or a cancel and is dropped.
+  late(act) {
+    if (handoff) return handoff.push(act);
+    if (act.kind !== "mode") return;
+    handoff = [];
+    const [command, name] = (act.mode === "resume" ? RESUME_ACTION : OPEN_ACTION).split(":");
+    run(command, { name });
+  }
+
   // One label keystroke: a letter or backspace.
   type(act, cx) {
-    if (this.done) return;
     if (act.kind === "backspace") return this.typing.backspace();
     if (!this.cfg.alphabet.toLowerCase().includes(act.ch.toLowerCase())) return;
     const r = this.typing.press(act.ch);
@@ -287,25 +287,19 @@ export default class QuickSelect extends View {
   // ---------- drawing ----------
 
   render() {
-    if (!this.p.overlay) return div().id("quickselect-sink").w_full().h(0);
+    if (!this.screen) return div();
 
     const root = v_flex()
       .id("quickselect")
       .key_context("QuickSelect")
       .track_focus(this.h)
-      .on_action("quickselect_cancel", () => this.dismiss())
-      .on_action("quickselect_open", (_e, cx) => {
-        this.switchMode("open");
-        cx.notify();
-      })
-      .on_action("quickselect_resume", (_e, cx) => {
-        this.switchMode("resume");
-        cx.notify();
-      })
+      .on_action("quickselect_cancel", (_e, cx) => this.act({ kind: "cancel" }, cx))
+      .on_action("quickselect_open", (_e, cx) => this.act({ kind: "mode", mode: "open" }, cx))
+      .on_action("quickselect_resume", (_e, cx) => this.act({ kind: "mode", mode: "resume" }, cx))
       .on_key_down((e, cx) => this.key(e, cx))
       // a window resize alone does not re-run render; refit the text
       .on_size_change((_size, cx) => cx.notify())
-      .w_full();
+      .size_full();
     if (!this.typing) return root.p(PAD).child("Reading the screen…");
 
     const t = theme();
@@ -322,7 +316,7 @@ export default class QuickSelect extends View {
     };
 
     const rows = [];
-    this.p.lines.forEach((line, i) => {
+    this.screen.lines.forEach((line, i) => {
       let offset = 0;
       for (const text of line) {
         rows.push(this.row(text, offset, this.byLine[i], look));
@@ -336,8 +330,8 @@ export default class QuickSelect extends View {
       .child(
         v_flex()
           .id("quickselect-screen")
-          .flex_none()
-          .max_h(Math.floor(height) - FOOTER - 2)
+          .flex_1()
+          .min_h_0()
           .overflow_y_scroll()
           .track_scroll(this.scroll)
           .p(PAD)

@@ -10,24 +10,27 @@ focused terminal's screen, label matches with 1-2 letter hints, type the label
 to act. Two entry points, mirroring the `~/.config/wezterm/wezterm.lua`
 patterns (lines 328-425):
 
-| Key (section `terminal` in `keys.json`) | Mod command | Mode |
+| Key (section `terminal` in `keys.json`) | Command | Mode |
 |:--|:--|:--|
-| `ctrl-shift-space` | `quickselect.open` | Structured set: WezTerm built-ins + wezterm.lua extras → **copy** (UPPERCASE: copy **and paste**) |
-| `ctrl-shift-q` | `quickselect.resume` | Token mode (words/identifiers/numbers) → composes **`omp --resume <token>`** and pastes it: select once, session resumed. |
+| `ctrl-shift-space` | `mod.open:quickselect` | Structured set: WezTerm built-ins + wezterm.lua extras → **copy** (UPPERCASE: copy **and paste**) |
+| `ctrl-shift-q` | `mod.open:quickselect-resume` | Token mode (words/identifiers/numbers) → composes **`omp --resume <token>`** and pastes it: select once, session resumed. |
 
 `Esc` cancels.
 
-The concept and key table date from QUICKSELECT-001; the contract below
-describes 2.0.
+The concept and key table date from QUICKSELECT-001; the commands and the
+contract below describe 2.1.
 
 ## Behaviour contract
 
-1. **Capture** (synchronous, so nothing typed next reaches the shell):
+0. **Keyboard**: the chord runs `mod.open`, so the dialog exists and holds the
+   keyboard when the chord's dispatch ends. Every later key goes to the dialog.
+1. **Capture** (in the dialog's `init`):
    `focused()` → `terminalRows(terminal, …)` for the rows the pane is showing
    (`panes()[i].scroll`; the last screenful on the alternate screen and for
    terminal blocks). Soft-wrapped rows are joined into one logical line and
-   followed up to 64 rows past the view. No focused terminal: warning toast, no
-   dialog. No `hc` process runs on this path.
+   followed up to 64 rows past the view. No focused terminal, or an empty
+   screen: the dialog closes at once, with a warning toast. No `hc` process
+   runs on this path.
 2. **Match** (pure module `mods/quickselect/match.js`, JS regex, no deps):
    - *Structured set* = WezTerm built-ins (URL, unix path, git sha 7-40 hex,
      IPv4/IPv6, `0x…` hex, number ≥4 digits, `#rrggbb`, UUID, `sha256:` docker
@@ -44,23 +47,46 @@ describes 2.0.
    - **Identical text → one label**, nearest the bottom of the screen first.
    - 1-letter labels while matches ≤ alphabet length, else 2-letter labels, no
      label a prefix of another. At most alphabet² targets.
-3. **UI**: an `openOverlay` dialog draws the captured rows in the terminal's
+3. **UI**: the dialog draws the captured rows in the terminal's
    font, shrunk to fit (9 px floor, then rows wrap). Each label is inserted
    **before** its match, never over it. A footer shows the mode, the typed
    letters and the hint. The dialog takes the keyboard; `Esc` closes it
    natively, `ctrl-c`/`ctrl-g`/the same chord close it, the other chord relabels
    in place. A label key that arrives before the config file is read is queued.
-4. **Actions** (dialog closed first; closing returns the keyboard by itself).
-   A paste is handed to the sink (`run("quickselect.paste")`), which pastes
-   only when the captured terminal holds the keyboard, focusing its pane if
-   focus moved. A terminal in a peek or preview window cannot be focused that
-   way: the text stays on the clipboard and a toast says so.
+   Herdr runs a close after the key that asked for it, so the closing dialog
+   still receives what was already typed. It stops every key; an open chord
+   there queues that chord's `mod.open` behind the close and hands the new
+   dialog what follows.
+4. **Actions** (closing the dialog returns the keyboard by itself).
+   The clipboard write is read back: Windows drops it silently while another
+   program holds the clipboard. The dialog then stays open and retries for
+   100 ms; if it still fails, nothing is pasted and a toast says so.
+   The queued close runs before the queued paste. A paste happens only when the
+   captured terminal holds the keyboard, focusing its pane if focus moved. A
+   terminal in a peek or preview window cannot be focused that way: the text
+   stays on the clipboard and a toast says so.
    - `open`, lowercase: copy. UPPERCASE: copy and `terminal.paste`, no Enter.
    - `resume`, lowercase: copy `omp --resume <token>` and paste, no Enter.
    - `resume`, UPPERCASE: `hc send` (paste + Enter); clipboard untouched.
 5. **Config** (`docs/configuration.md`; `shared("quickselect.config")` else
    `appHome()/quickselect.json`): `alphabet`, `colors.*`, `patterns.extra[]`,
    `resume.argv`, `resume.pressEnterOnUpper`, `chipFontScale`.
+
+## Why the keys run `mod.open` (2.1)
+
+2.0 bound the keys to a mod command. Herdr delivers that to `nextCommand()` in
+the mod's JavaScript, which then asks for an overlay: two queued hops after the
+key press. Keys typed within roughly 5–15 ms went to the shell. A delay or a
+filter cannot close that gap, because nothing in the mod runs while the keys
+are being routed.
+
+`mod.open:<name>` is handled by the window itself: it creates and focuses the
+overlay before the chord's dispatch returns, and gpui draws a dirty window
+before routing the next key. There is no gap to race.
+
+The costs: `mod.open` takes no arguments, so resume mode is a second folder
+whose manifest shows the same view with `props.mode = "resume"`; and an overlay
+declared as a layout has a fixed height instead of fitting its content.
 
 ## Why a picker and not in-place labels (2.0)
 
@@ -94,15 +120,18 @@ are not shown (`terminalRows` carries none).
 - `mods/quickselect/keys.js` — opening chords and key classification.
 - `mods/quickselect/resume.js` — POSIX-quoted resume command builder.
 - `mods/quickselect/config.js` — defaults + type-checked merge.
-- `mods/quickselect/main.js` — one `View`, two copies: layout **sink**
-  (`nextCommand` loop, capture, `openOverlay`) and **dialog**.
+- `mods/quickselect/main.js` — the dialog `View`: capture, draw, copy, paste.
+- `mods/quickselect/mod.json`, `mods/quickselect-resume/mod.json` — one overlay
+  layout each, showing that view in open or resume mode.
+- `mods/quickselect-resume/main.js` — never loaded; a folder is a mod only when
+  it has one.
 
 ## Host facts relied on (Herdr desktop 0.1.21)
 
-- A `<mod>.<command>` binding in any `keys.json` section is delivered to
-  `nextCommand()` of a shown copy; a `place: "none"` mod is shown only where a
-  layout block names it. Several shown copies each hear one press, so the sink
-  claims it through `shared()`.
+- A `mod.open:<name>` binding creates and focuses the overlay synchronously;
+  run again it closes it.
+- An overlay `layout` may show another mod in a block, with `props`; the block's
+  `props.overlay` is the dialog's id.
 - `terminalRows(address, from, count ≤ 128)` returns
   `{total, rows: [{cells: [{text, wide}], wrapped}]}` for an attached terminal.
   A wide grapheme is one cell; an empty cell has no text.
@@ -116,6 +145,4 @@ are not shown (`terminalRows` carries none).
 
 ## Limits
 
-- Keys typed within a few milliseconds of the chord, before the app has handled
-  the command, still reach the terminal.
 - The picker is a snapshot; output that arrives while it is open is not shown.
